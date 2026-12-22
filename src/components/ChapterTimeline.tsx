@@ -230,8 +230,14 @@ export function ChapterTimeline() {
                     <div className="flex items-center justify-between sm:justify-end gap-4 pl-0 sm:pl-4 shrink-0">
                       <div className="text-left sm:text-right font-mono text-[11px] tabular-nums">
                         <div className="text-[#F4F1EA]">
-                          {m.activeParams}{' '}
-                          <span className="text-[#5E6570]">/ {m.totalParams}</span>
+                          {m.activeParams === m.totalParams ? (
+                            m.totalParams
+                          ) : (
+                            <>
+                              {m.activeParams}{' '}
+                              <span className="text-[#5E6570]">/ {m.totalParams}</span>
+                            </>
+                          )}
                         </div>
                         <div className="text-[10px] text-[#5E6570]">
                           {m.activeRatio} · {m.contextLength}

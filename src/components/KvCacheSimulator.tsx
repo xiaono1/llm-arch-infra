@@ -144,8 +144,9 @@ export function KvCacheSimulator() {
       const step = ceiling / 4;
       const ticks = [0, step, step * 2, step * 3, ceiling];
       const mapYFn = (valGB: number) => {
-        const clamped = Math.max(0, Math.min(ceiling, valGB));
-        return PAD_T + plotH * (1 - clamped / ceiling);
+        // Allow values above ceiling to project above PAD_T so clipPath cuts cleanly without flatlining
+        const ratio = valGB / ceiling;
+        return PAD_T + plotH * (1 - Math.max(0, ratio));
       };
       return { maxY: ceiling, yTicks: ticks, mapY: mapYFn, mapX: mapXFn };
     }
@@ -177,6 +178,13 @@ export function KvCacheSimulator() {
 
   const h100Y = mapY(80);
   const h200Y = mapY(141);
+  const tightHwLabels = Math.abs(h100Y - h200Y) < 18;
+  const mhaMaxGB = ARCH_CURVES[0].computeGB(
+    CONTEXT_STEPS[CONTEXT_STEPS.length - 1].tokens,
+    batchSize,
+    bytesPerElem
+  );
+  const mhaOverflowsLinear = scaleMode === 'linear' && mhaMaxGB > maxY;
 
   return (
     <div className="linear-card rounded-2xl overflow-hidden">
@@ -314,6 +322,12 @@ export function KvCacheSimulator() {
             role="img"
             aria-label="不同 Attention 架构 KV Cache 显存占用对比曲线"
           >
+            <defs>
+              <clipPath id="kv-plot-clip">
+                <rect x={PAD_L - 2} y={PAD_T - 4} width={plotW + 4} height={plotH + 8} />
+              </clipPath>
+            </defs>
+
             {/* Horizontal grid & Y labels */}
             {yTicks.map((tick) => {
               const y = mapY(tick);
@@ -344,7 +358,7 @@ export function KvCacheSimulator() {
               );
             })}
 
-            {/* H100 80GB & H200 141GB hardware ceiling lines */}
+            {/* H100 80GB & H200 141GB hardware ceiling lines (placed left-aligned with dark backdrop to avoid right-side curve collisions) */}
             {80 <= maxY && (
               <g>
                 <line
@@ -357,14 +371,21 @@ export function KvCacheSimulator() {
                   strokeDasharray="4 4"
                   strokeOpacity="0.65"
                 />
+                <rect
+                  x={PAD_L + 6}
+                  y={tightHwLabels ? h100Y + 3 : h100Y - 15}
+                  width="136"
+                  height="13"
+                  rx="3"
+                  fill="rgba(8, 9, 10, 0.86)"
+                />
                 <text
-                  x={W - PAD_R - 4}
-                  y={h100Y - 5}
-                  textAnchor="end"
-                  fill="#E05D5D"
+                  x={PAD_L + 10}
+                  y={tightHwLabels ? h100Y + 12.5 : h100Y - 5.5}
+                  textAnchor="start"
+                  fill="#E07A7A"
                   fontSize="9.5"
                   fontFamily="JetBrains Mono, monospace"
-                  opacity="0.88"
                 >
                   H100 80GB HBM3 上限
                 </text>
@@ -383,16 +404,47 @@ export function KvCacheSimulator() {
                   strokeDasharray="4 4"
                   strokeOpacity="0.55"
                 />
+                <rect
+                  x={PAD_L + 6}
+                  y={h200Y - 15}
+                  width="126"
+                  height="13"
+                  rx="3"
+                  fill="rgba(8, 9, 10, 0.86)"
+                />
                 <text
-                  x={W - PAD_R - 4}
-                  y={h200Y - 5}
-                  textAnchor="end"
-                  fill="#6B9BD2"
+                  x={PAD_L + 10}
+                  y={h200Y - 5.5}
+                  textAnchor="start"
+                  fill="#89B4E6"
                   fontSize="9.5"
                   fontFamily="JetBrains Mono, monospace"
-                  opacity="0.85"
                 >
                   H200 141GB HBM3e
+                </text>
+              </g>
+            )}
+
+            {mhaOverflowsLinear && (
+              <g>
+                <rect
+                  x={W - PAD_R - 178}
+                  y={PAD_T + 2}
+                  width="174"
+                  height="16"
+                  rx="4"
+                  fill="rgba(8, 9, 10, 0.88)"
+                  stroke="rgba(255,255,255,0.12)"
+                />
+                <text
+                  x={W - PAD_R - 9}
+                  y={PAD_T + 13}
+                  textAnchor="end"
+                  fill="#9399A2"
+                  fontSize="9.5"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  MHA ↗ 冲破纵轴量程 (见右侧)
                 </text>
               </g>
             )}
@@ -409,43 +461,48 @@ export function KvCacheSimulator() {
             />
 
             {/* Curves */}
-            {ARCH_CURVES.map((curve) => {
-              const pts = CONTEXT_STEPS.map((step, i) => {
-                const gb = curve.computeGB(step.tokens, batchSize, bytesPerElem);
-                return `${mapX(i)},${mapY(gb)}`;
-              }).join(' ');
+            <g clipPath="url(#kv-plot-clip)">
+              {ARCH_CURVES.map((curve) => {
+                const pts = CONTEXT_STEPS.map((step, i) => {
+                  const gb = curve.computeGB(step.tokens, batchSize, bytesPerElem);
+                  return `${mapX(i)},${mapY(gb)}`;
+                }).join(' ');
 
-              const activeGB = curve.computeGB(
-                activeCtx.tokens,
-                batchSize,
-                bytesPerElem
-              );
-              const cx = mapX(ctxIdx);
-              const cy = mapY(activeGB);
+                const activeGB = curve.computeGB(
+                  activeCtx.tokens,
+                  batchSize,
+                  bytesPerElem
+                );
+                const cx = mapX(ctxIdx);
+                const cy = mapY(activeGB);
+                const visibleDot = cy >= PAD_T - 2;
 
-              return (
-                <g key={curve.id}>
-                  <polyline
-                    fill="none"
-                    stroke={curve.color}
-                    strokeWidth={curve.dashed ? 1.5 : 2.3}
-                    strokeDasharray={curve.dashed ? '5 4' : undefined}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    points={pts}
-                    opacity={curve.dashed ? 0.65 : 0.95}
-                  />
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={curve.dashed ? 3.5 : 4.5}
-                    fill="#08090A"
-                    stroke={curve.color}
-                    strokeWidth="2.2"
-                  />
-                </g>
-              );
-            })}
+                return (
+                  <g key={curve.id}>
+                    <polyline
+                      fill="none"
+                      stroke={curve.color}
+                      strokeWidth={curve.dashed ? 1.5 : 2.3}
+                      strokeDasharray={curve.dashed ? '5 4' : undefined}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={pts}
+                      opacity={curve.dashed ? 0.65 : 0.95}
+                    />
+                    {visibleDot && (
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={curve.dashed ? 3.5 : 4.5}
+                        fill="#08090A"
+                        stroke={curve.color}
+                        strokeWidth="2.2"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </g>
 
             {/* X-axis ticks */}
             {CONTEXT_STEPS.map((step, i) => (

@@ -140,7 +140,7 @@ export function EpOverlapVisualizer() {
     {
       id: 'o-saved',
       label: straggler ? '节省 ~24% 延迟' : '节省 ~33% 端到端耗时',
-      sub: '通信几乎完全隐藏',
+      sub: straggler ? '热点拖尾引发约 12% 暴露' : '通信几乎完全隐藏',
       start: straggler ? 73 : 67,
       width: straggler ? 27 : 33,
       color: 'rgba(108, 184, 148, 0.06)',

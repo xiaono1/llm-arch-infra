@@ -72,13 +72,13 @@ function CoDesignBlueprintSvg() {
         <line x1="16" y1="212" x2="444" y2="212" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 4" />
 
         {/* Layer labels */}
-        <text x="16" y="20" fill="#5E6570" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+        <text x="16" y="20" fill="#8C94A0" fontSize="10" fontFamily="JetBrains Mono, monospace">
           01 / MODEL ARCHITECTURE
         </text>
-        <text x="16" y="124" fill="#5E6570" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+        <text x="16" y="124" fill="#8C94A0" fontSize="10" fontFamily="JetBrains Mono, monospace">
           02 / SYSTEM &amp; PARALLELISM BRIDGE
         </text>
-        <text x="16" y="232" fill="#5E6570" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+        <text x="16" y="232" fill="#8C94A0" fontSize="10" fontFamily="JetBrains Mono, monospace">
           03 / SILICON &amp; INTERCONNECT PHYSICS
         </text>
 
@@ -254,7 +254,8 @@ export function Hero() {
             <h1 className="font-serif text-4xl sm:text-5xl lg:text-[54px] font-medium tracking-[-0.02em] leading-[1.14] text-[#F4F1EA]">
               开源大模型架构演进
               <span className="block mt-1.5">
-                <span className="italic text-[#D97757] font-normal">与</span> AI Infra 软硬协同图谱
+                <span className="italic text-[#D97757] font-normal mr-1.5">与</span>
+                AI Infra 软硬协同图谱
               </span>
             </h1>
 
