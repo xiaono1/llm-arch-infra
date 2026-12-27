@@ -72,9 +72,9 @@ export const QWEN35_MODULES: Qwen35ModuleInfo[] = [
     englishName: 'Multi-Token Prediction (MTP)',
     accent: '#E5957A',
     metrics: [
-      { label: '训练红利', value: '稠密多步监督梯度' },
-      { label: '推理复用', value: '原生 Draft 投机解码' },
-      { label: '系统收益', value: '拉高 Decode 算术强度' },
+      { label: '训练红利', value: '多步稠密监督' },
+      { label: '推理复用', value: '原生投机解码' },
+      { label: '系统收益', value: '拉高算术强度' },
     ],
     mechanism:
       '在主干顶部堆叠轻量级 MTP 预测头，训练期同时预测未来多个 Token，推理期无需额外独立小模型即可直接作为 Speculative Decoding 草稿模块。',

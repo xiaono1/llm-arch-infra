@@ -123,8 +123,8 @@ export default function Qwen35Canvas({
       0.1,
       100
     );
-    const DEFAULT_CAM_POS = new THREE.Vector3(8.2, 5.1, 9.6);
-    const DEFAULT_TARGET = new THREE.Vector3(0.45, 0.25, 0);
+    const DEFAULT_CAM_POS = new THREE.Vector3(9.6, 5.8, 11.4);
+    const DEFAULT_TARGET = new THREE.Vector3(0.55, 0.2, 0);
     camera.position.copy(DEFAULT_CAM_POS);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -688,11 +688,11 @@ export default function Qwen35Canvas({
       mtp: 2.75,
     };
     const explodedY = {
-      input: -3.2,
-      gdn: [-2.15, -1.15, -0.15],
-      attn: 0.95,
-      moe: 2.25,
-      mtp: 3.65,
+      input: -2.85,
+      gdn: [-1.9, -1.0, -0.1],
+      attn: 0.85,
+      moe: 1.95,
+      mtp: 3.05,
     };
 
     // Initialize positions
@@ -727,8 +727,11 @@ export default function Qwen35Canvas({
         }
       }
 
-      // Smooth Exploded View vertical interpolation
+      // Smooth Exploded View vertical interpolation + subtle zoom-fit scale so MTP/RMSNorm never clip
       const targetY = isExp ? explodedY : compactY;
+      const targetTowerScale = isExp ? 0.9 : 1.0;
+      const nextScale = THREE.MathUtils.lerp(tower.scale.x, targetTowerScale, 0.09);
+      tower.scale.set(nextScale, nextScale, nextScale);
       stratumInput.position.y = THREE.MathUtils.lerp(stratumInput.position.y, targetY.input, 0.09);
       gdnLayerGroups.forEach((g, idx) => {
         g.position.y = THREE.MathUtils.lerp(g.position.y, targetY.gdn[idx], 0.09);
