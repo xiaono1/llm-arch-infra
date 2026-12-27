@@ -535,8 +535,33 @@ export function ArchitectureLab3D() {
             </div>
           </div>
 
+          {/* Clean Edge Semantics Strip (outside 3D viewport so it never overlaps bottom nodes) */}
+          <div className="px-4 sm:px-5 py-2 border-t border-white/[0.06] bg-[#0A0C10] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[#9399A2]">
+            <div className="flex flex-wrap items-center gap-3.5">
+              <span className="flex items-center gap-1.5">
+                <span className="w-3.5 h-0.5 bg-[#67C1DF]" />
+                主数据流 (Top → Down)
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-3.5 h-0.5 bg-[#D98BE8]" />
+                残差跳连
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-3.5 border-t border-dashed border-[#DFB06E]" />
+                权重复用 (Shared LM Head)
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-3.5 border-t border-dashed border-[#34D399]" />
+                O(1) 状态递推
+              </span>
+            </div>
+            <span className="text-[#5E6570]">
+              单击选中 · 双击模块展开/折叠 · 拖拽旋转 / 滚轮缩放
+            </span>
+          </div>
+
           {/* Bottom Tensor Journey Bar (Model-Atlas signature!) */}
-          <div className="px-4 sm:px-5 py-3 border-t border-white/[0.07] bg-[#08090B] flex items-center gap-2 overflow-x-auto">
+          <div className="px-4 sm:px-5 py-3 border-t border-white/[0.06] bg-[#08090B] flex flex-wrap items-center gap-x-1.5 gap-y-2">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[#5E6570] shrink-0 mr-1">
               Tensor Journey:
             </span>

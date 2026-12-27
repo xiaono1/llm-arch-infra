@@ -235,7 +235,7 @@ export default function ModelAtlas3D({
     });
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
-    const maxSpan = Math.max(size.x * 1.05, size.y * 1.18, 6.5);
+    const maxSpan = Math.max(size.x * 1.24, size.y * 1.26, 7.2);
 
     const camera = new THREE.PerspectiveCamera(
       34,
@@ -244,7 +244,7 @@ export default function ModelAtlas3D({
       140
     );
 
-    const dist = maxSpan * 1.52;
+    const dist = maxSpan * 1.62;
     const getPresetPos = (preset: CameraPreset) =>
       preset === 'front'
         ? new THREE.Vector3(center.x, center.y, center.z + dist * 1.06)
@@ -342,7 +342,8 @@ export default function ModelAtlas3D({
         mat: plane.material as THREE.MeshBasicMaterial,
         lineMat: outlineMat,
       });
-      frameAnchors[grp.id] = new THREE.Vector3(minX + 0.12, maxY + 0.06, z);
+      // Center each GroupFrame header cleanly above its frame so side-by-side L3 columns never collide or clip
+      frameAnchors[grp.id] = new THREE.Vector3((minX + maxX) / 2, maxY + 0.14, z);
     });
 
     // =========================================================================
@@ -758,7 +759,7 @@ export default function ModelAtlas3D({
         proj.copy(anchor).project(camera);
         const sx = (proj.x * 0.5 + 0.5) * w;
         const sy = (-proj.y * 0.5 + 0.5) * h;
-        el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(0%, -100%)`;
+        el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
       });
     };
 
@@ -801,22 +802,24 @@ export default function ModelAtlas3D({
 
       {/* 3D-Projected Labels, Group Frame Headers & Operator Symbols */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        {/* Group Frame Header Badges */}
+        {/* Group Frame Header Badges (centered above each frame) */}
         {visibleGroups.map((grp) => (
           <div
             key={grp.id}
             ref={(el) => {
               frameElsRef.current[grp.id] = el;
             }}
-            className={`absolute top-0 left-0 px-2 py-0.5 rounded-md bg-[#0A0D12]/90 border text-[10px] font-mono whitespace-nowrap transition-opacity ${
+            className={`absolute top-0 left-0 px-2 py-0.5 rounded-md bg-[#0A0D12]/92 border text-[9.5px] font-mono whitespace-nowrap transition-opacity ${
               focusSet ? 'opacity-45' : 'opacity-95'
             }`}
             style={{ borderColor: `${grp.color}66`, color: grp.color }}
           >
             <span className="font-semibold">{grp.title}</span>
-            <span className="text-[#9399A2] ml-1.5 hidden sm:inline">
-              {grp.subtitle}
-            </span>
+            {level !== 3 && (
+              <span className="text-[#9399A2] ml-1.5 hidden sm:inline">
+                {grp.subtitle}
+              </span>
+            )}
           </div>
         ))}
 
@@ -892,31 +895,6 @@ export default function ModelAtlas3D({
         })}
       </div>
 
-      {/* Bottom Edge Semantics Legend */}
-      <div className="absolute bottom-3 left-3.5 right-3.5 pointer-events-none flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-3 px-2.5 py-1 rounded-md bg-[#08090A]/85 border border-white/[0.07] font-mono text-[9.5px] text-[#9399A2]">
-          <span className="flex items-center gap-1.5">
-            <span className="w-3 h-0.5 bg-[#67C1DF]" />
-            主数据流 (Top → Down)
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-3 h-0.5 bg-[#D98BE8]" />
-            残差跳连
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-3 border-t border-dashed border-[#DFB06E]" />
-            权重复用 (Shared LM Head)
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-3 border-t border-dashed border-[#34D399]" />
-            O(1) 状态递推
-          </span>
-        </div>
-
-        <span className="hidden sm:inline font-mono text-[9.5px] text-[#5E6570] px-2 py-1 rounded bg-[#08090A]/80">
-          单击选中 · 双击块展开/折叠 · 拖拽旋转
-        </span>
-      </div>
     </div>
   );
 }
