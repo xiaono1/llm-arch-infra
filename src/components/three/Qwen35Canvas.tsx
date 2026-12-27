@@ -1,97 +1,164 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { QwenModuleId } from '../../data/qwen35Modules';
+import { QWEN35_STAGES, type QwenStageId } from '../../data/qwen35Modules';
 
 interface Qwen35CanvasProps {
-  selectedModule: QwenModuleId;
-  onSelectModule: (id: QwenModuleId) => void;
+  activeStage: QwenStageId;
+  onSelectStage: (id: QwenStageId) => void;
   exploded: boolean;
   contextMode: '16K' | '1M';
   isPlaying: boolean;
   resetSignal: number;
 }
 
-const MODULE_LABELS: Record<QwenModuleId, string> = {
-  'input-norm': 'Zero-Centered RMSNorm',
-  'gdn-stack': '3× Gated DeltaNet (O(1) State)',
-  'gated-attn': '1× Gated Full Attention (KV Slab)',
-  'moe-grid': 'High-Sparsity MoE (4.3% Active)',
-  'mtp-head': 'MTP Speculative Head',
-};
+interface ProjectedLabelDef {
+  id: string;
+  stageId: QwenStageId;
+  title: string;
+  shape: string;
+  accent: string;
+  getWorldPos: () => THREE.Vector3;
+}
 
-function createBlueprintBox(
+function createSolidBlock(
   w: number,
   h: number,
   d: number,
-  fillColor: number,
-  edgeColor: number,
+  fillHex: number,
+  edgeHex: number,
   fillOpacity: number,
   edgeOpacity: number,
-  moduleId: QwenModuleId
+  stageId: QwenStageId
 ) {
   const group = new THREE.Group();
   const geom = new THREE.BoxGeometry(w, h, d);
   const mat = new THREE.MeshPhysicalMaterial({
-    color: fillColor,
+    color: fillHex,
     transparent: true,
     opacity: fillOpacity,
     roughness: 0.35,
-    metalness: 0.2,
+    metalness: 0.18,
     depthWrite: false,
   });
   const mesh = new THREE.Mesh(geom, mat);
-  mesh.userData = { moduleId, baseOpacity: fillOpacity };
+  mesh.userData = { stageId, baseOpacity: fillOpacity };
 
-  const edgesGeom = new THREE.EdgesGeometry(geom);
   const edgesMat = new THREE.LineBasicMaterial({
-    color: edgeColor,
+    color: edgeHex,
     transparent: true,
     opacity: edgeOpacity,
   });
-  const wireframe = new THREE.LineSegments(edgesGeom, edgesMat);
-  wireframe.userData = { moduleId, baseEdgeOpacity: edgeOpacity };
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geom), edgesMat);
+  edges.userData = { stageId, baseEdgeOpacity: edgeOpacity };
 
   group.add(mesh);
-  group.add(wireframe);
-  return { group, mesh, wireframe, mat, edgesMat };
+  group.add(edges);
+  return { group, mesh, edges, mat, edgesMat };
+}
+
+function createArrowLine(
+  points: THREE.Vector3[],
+  color: number,
+  opacity = 0.65
+) {
+  const geom = new THREE.BufferGeometry().setFromPoints(points);
+  const mat = new THREE.LineBasicMaterial({
+    color,
+    transparent: true,
+    opacity,
+  });
+  return new THREE.Line(geom, mat);
 }
 
 export default function Qwen35Canvas({
-  selectedModule,
-  onSelectModule,
+  activeStage,
+  onSelectStage,
   exploded,
   contextMode,
   isPlaying,
   resetSignal,
 }: Qwen35CanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [hoveredModule, setHoveredModule] = useState<QwenModuleId | null>(null);
+  const labelNodesRef = useRef<Record<string, HTMLButtonElement | null>>({});
+  const packetBadgeRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
 
-  // Refs for mutable animation props so the WebGL loop never restarts on UI state toggles
   const stateRef = useRef({
-    selectedModule,
+    activeStage,
+    onSelectStage,
     exploded,
     contextMode,
     isPlaying,
-    onSelectModule,
   });
   stateRef.current = {
-    selectedModule,
+    activeStage,
+    onSelectStage,
     exploded,
     contextMode,
     isPlaying,
-    onSelectModule,
   };
 
-  const resetCameraFnRef = useRef<(() => void) | null>(null);
+  const resetCamRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (resetSignal > 0 && resetCameraFnRef.current) {
-      resetCameraFnRef.current();
+    if (resetSignal > 0 && resetCamRef.current) {
+      resetCamRef.current();
     }
   }, [resetSignal]);
+
+  // 7 clean 3D-projected semantic annotations pinned to real blocks
+  const labelSpecs: Omit<ProjectedLabelDef, 'getWorldPos'>[] = [
+    {
+      id: 'lbl-emb',
+      stageId: 'embedding',
+      title: 'Input Embedding',
+      shape: '[B, S, 4096]',
+      accent: '#A0A8B4',
+    },
+    {
+      id: 'lbl-60l',
+      stageId: 'macro-60l',
+      title: '60L = 15×(3:1)',
+      shape: '45 GDN + 15 Attn',
+      accent: '#6CB894',
+    },
+    {
+      id: 'lbl-gdn',
+      stageId: 'gdn-block',
+      title: 'L1–L3 · Gated DeltaNet',
+      shape: 'Sₜ: [B, 64, 128, 128]',
+      accent: '#6CB894',
+    },
+    {
+      id: 'lbl-attn',
+      stageId: 'gated-attn-block',
+      title: 'L4 · Gated Full Attn',
+      shape: '32Q:2KV · KV:[B,2,S,256]',
+      accent: '#6B9BD2',
+    },
+    {
+      id: 'lbl-moe',
+      stageId: 'moe-ffn',
+      title: '每层配对 MoE FFN',
+      shape: '512E · Top-10+1 · d_ff=1024',
+      accent: '#D97757',
+    },
+    {
+      id: 'lbl-lm',
+      stageId: 'lm-head',
+      title: 'LM Head',
+      shape: '[B, S, 248320]',
+      accent: '#DFB06E',
+    },
+    {
+      id: 'lbl-mtp',
+      stageId: 'mtp-branch',
+      title: 'MTP Branch',
+      shape: 'Concat[8192]→Proj→LM Head',
+      accent: '#E5957A',
+    },
+  ];
 
   useEffect(() => {
     const container = containerRef.current;
@@ -118,549 +185,517 @@ export default function Qwen35Canvas({
     const scene = new THREE.Scene();
 
     const camera = new THREE.PerspectiveCamera(
-      36,
+      34,
       container.clientWidth / Math.max(container.clientHeight, 1),
       0.1,
-      100
+      120
     );
-    const DEFAULT_CAM_POS = new THREE.Vector3(9.6, 5.8, 11.4);
-    const DEFAULT_TARGET = new THREE.Vector3(0.55, 0.2, 0);
+    // Clean architectural front-3/4 angle so top-to-bottom flow & 60L spine read immediately
+    const DEFAULT_CAM_POS = new THREE.Vector3(4.2, 1.4, 15.6);
+    const DEFAULT_TARGET = new THREE.Vector3(0.2, 0.0, 0);
     camera.position.copy(DEFAULT_CAM_POS);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
-    controls.enablePan = false;
-    controls.minDistance = 5.8;
-    controls.maxDistance = 19;
-    controls.maxPolarAngle = Math.PI * 0.56;
-    controls.minPolarAngle = Math.PI * 0.14;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 7.5;
+    controls.maxDistance = 24;
+    controls.maxPolarAngle = Math.PI * 0.68;
+    controls.minPolarAngle = Math.PI * 0.22;
     controls.target.copy(DEFAULT_TARGET);
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.35;
+    // Keep stable (no dizzy spinning!) so user can actually study the architecture diagram
+    controls.autoRotate = false;
 
-    // Pause auto-rotate briefly while user drags
-    let userDragging = false;
-    const onControlStart = () => {
-      userDragging = true;
-      controls.autoRotate = false;
-    };
-    const onControlEnd = () => {
-      userDragging = false;
-    };
-    controls.addEventListener('start', onControlStart);
-    controls.addEventListener('end', onControlEnd);
-
-    // Smooth camera reset support
     let isResettingCam = false;
-    resetCameraFnRef.current = () => {
+    resetCamRef.current = () => {
       isResettingCam = true;
     };
 
-    // Lighting — Linear dark architectural studio + Anthropic warm terracotta rim
-    scene.add(new THREE.AmbientLight(0xd8dee9, 0.75));
-    const keyLight = new THREE.DirectionalLight(0xf4f1ea, 1.3);
-    keyLight.position.set(8, 12, 10);
+    // Crisp studio lighting
+    scene.add(new THREE.AmbientLight(0xdce2ec, 0.85));
+    const keyLight = new THREE.DirectionalLight(0xf4f1ea, 1.25);
+    keyLight.position.set(8, 12, 12);
     scene.add(keyLight);
 
-    const warmRim = new THREE.PointLight(0xd97757, 2.2, 24);
-    warmRim.position.set(-6, 4, -5);
+    const warmRim = new THREE.PointLight(0xd97757, 1.8, 28);
+    warmRim.position.set(-7, -2, 6);
     scene.add(warmRim);
 
-    const coolFill = new THREE.PointLight(0x6b9bd2, 1.8, 24);
-    coolFill.position.set(7, 1, 6);
+    const coolFill = new THREE.PointLight(0x6b9bd2, 1.6, 28);
+    coolFill.position.set(8, 2, 6);
     scene.add(coolFill);
 
-    // Subtle blueprint floor grid
-    const grid = new THREE.GridHelper(18, 24, 0x242a35, 0x151921);
-    grid.position.y = -3.45;
-    const gridMats = Array.isArray(grid.material) ? grid.material : [grid.material];
-    gridMats.forEach((m) => {
+    // Subtle back coordinate plane for engineering schematic depth
+    const backGrid = new THREE.GridHelper(18, 18, 0x202631, 0x131720);
+    backGrid.rotation.x = Math.PI / 2;
+    backGrid.position.set(0, 0, -2.6);
+    const gMats = Array.isArray(backGrid.material)
+      ? backGrid.material
+      : [backGrid.material];
+    gMats.forEach((m) => {
       m.transparent = true;
-      m.opacity = 0.45;
+      m.opacity = 0.35;
     });
-    scene.add(grid);
+    scene.add(backGrid);
 
-    // Root architecture tower
-    const tower = new THREE.Group();
-    scene.add(tower);
+    const root = new THREE.Group();
+    scene.add(root);
 
-    // Track clickable meshes and strata groups for exploded-view lerping & selection highlight
-    const pickableMeshes: THREE.Object3D[] = [];
-    const moduleVisuals: Record<
-      QwenModuleId,
-      {
-        meshes: THREE.Mesh[];
-        edges: THREE.LineSegments[];
-      }
-    > = {
-      'input-norm': { meshes: [], edges: [] },
-      'gdn-stack': { meshes: [], edges: [] },
-      'gated-attn': { meshes: [], edges: [] },
-      'moe-grid': { meshes: [], edges: [] },
-      'mtp-head': { meshes: [], edges: [] },
+    const pickables: THREE.Object3D[] = [];
+    const stageEdges: Record<QwenStageId, THREE.LineSegments[]> = {
+      embedding: [],
+      'macro-60l': [],
+      'gdn-block': [],
+      'gated-attn-block': [],
+      'moe-ffn': [],
+      'lm-head': [],
+      'mtp-branch': [],
     };
 
-    const registerVisual = (
-      id: QwenModuleId,
+    const track = (
+      id: QwenStageId,
       mesh: THREE.Mesh,
-      edge?: THREE.LineSegments
+      edges?: THREE.LineSegments
     ) => {
-      mesh.userData.moduleId = id;
-      pickableMeshes.push(mesh);
-      moduleVisuals[id].meshes.push(mesh);
-      if (edge) {
-        edge.userData.moduleId = id;
-        moduleVisuals[id].edges.push(edge);
+      mesh.userData.stageId = id;
+      pickables.push(mesh);
+      if (edges) {
+        edges.userData.stageId = id;
+        stageEdges[id].push(edges);
       }
     };
 
     // =========================================================================
-    // STRATUM 0: Input Embedding + Zero-Centered RMSNorm
+    // LEFT COLUMN (x = -4.2): TRUE 60-LAYER MACRO SPINE = 15 × (3 GDN + 1 Attn)
     // =========================================================================
-    const stratumInput = new THREE.Group();
-    tower.add(stratumInput);
-    {
-      const base = createBlueprintBox(
-        4.2,
-        0.3,
-        2.7,
-        0x161a22,
-        0x9aa3b2,
-        0.72,
-        0.55,
-        'input-norm'
-      );
-      stratumInput.add(base.group);
-      registerVisual('input-norm', base.mesh, base.wireframe);
+    const spineGroup = new THREE.Group();
+    spineGroup.position.set(-4.35, 0, 0);
+    root.add(spineGroup);
 
-      const normRail = createBlueprintBox(
-        3.6,
-        0.08,
-        0.22,
+    const totalLayers = 60;
+    const spineTopY = 3.65;
+    const spineBottomY = -3.55;
+    const layerPitch = (spineTopY - spineBottomY) / totalLayers;
+
+    const gdnSliceGeom = new THREE.BoxGeometry(0.95, layerPitch * 0.62, 0.45);
+    const attnSliceGeom = new THREE.BoxGeometry(1.12, layerPitch * 0.72, 0.55);
+
+    for (let l = 0; l < totalLayers; l++) {
+      const y = spineTopY - (l + 0.5) * layerPitch;
+      const isFullAttn = (l + 1) % 4 === 0; // Every 4th layer (L4, L8, ..., L60)
+      const inFirstMacro = l < 4;
+
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: isFullAttn ? 0x6b9bd2 : 0x6cb894,
+        transparent: true,
+        opacity: inFirstMacro ? 0.92 : isFullAttn ? 0.58 : 0.36,
+        roughness: 0.3,
+        metalness: 0.2,
+      });
+      const slice = new THREE.Mesh(
+        isFullAttn ? attnSliceGeom : gdnSliceGeom,
+        mat
+      );
+      slice.position.set(0, y, 0);
+      spineGroup.add(slice);
+      track('macro-60l', slice);
+    }
+
+    // Highlight bracket around Macro-Block #1 (Layers L1–L4 at top of 60L spine)
+    const macroBracketH = layerPitch * 4.4;
+    const macroBracketY = spineTopY - layerPitch * 2;
+    const bracket = createSolidBlock(
+      1.38,
+      macroBracketH,
+      0.72,
+      0xffffff,
+      0xf4f1ea,
+      0.04,
+      0.85,
+      'macro-60l'
+    );
+    bracket.group.position.set(0, macroBracketY, 0);
+    spineGroup.add(bracket.group);
+    track('macro-60l', bracket.mesh, bracket.edges);
+
+    // Zoom-out callout lines connecting Macro-Block #1 on Left 60L Spine to Center Detailed 4-Layer Block
+    const zoomTopLine = createArrowLine(
+      [
+        new THREE.Vector3(-3.65, macroBracketY + macroBracketH / 2, 0),
+        new THREE.Vector3(-2.15, 2.55, 0),
+      ],
+      0x6cb894,
+      0.42
+    );
+    const zoomBotLine = createArrowLine(
+      [
+        new THREE.Vector3(-3.65, macroBracketY - macroBracketH / 2, 0),
+        new THREE.Vector3(-2.15, -1.55, 0),
+      ],
+      0x6b9bd2,
+      0.42
+    );
+    root.add(zoomTopLine, zoomBotLine);
+
+    // =========================================================================
+    // CENTER-RIGHT MAIN ARCHITECTURE (TOP → BOTTOM FLOW, x centered around 0.6)
+    // =========================================================================
+    const MAIN_X = 0.25;
+
+    // 1. TOP: Input Embedding [B, S, 4096]
+    const grpEmbedding = new THREE.Group();
+    grpEmbedding.position.set(MAIN_X, 3.65, 0);
+    root.add(grpEmbedding);
+    {
+      const emb = createSolidBlock(
+        4.1,
+        0.42,
+        1.1,
+        0x191d26,
+        0xa0a8b4,
+        0.78,
+        0.8,
+        'embedding'
+      );
+      grpEmbedding.add(emb.group);
+      track('embedding', emb.mesh, emb.edges);
+    }
+
+    // 2. MACRO-BLOCK DETAIL: 4 REAL LAYERS (L1..L3 = GDN + MoE, L4 = Gated Full Attn + MoE)
+    // Inside each layer, LEFT half = Token Mixer (GDN or Full Attn), RIGHT half = Paired 512-Expert MoE!
+    // Data enters Mixer on left, passes right into paired MoE, then drops DOWN into next layer!
+    interface LayerNodes {
+      group: THREE.Group;
+      isAttn: boolean;
+      kvSlab?: THREE.Group;
+      stateCube?: THREE.Mesh;
+      moeCells: { mesh: THREE.Mesh; mat: THREE.MeshPhysicalMaterial }[];
+    }
+    const detailLayers: LayerNodes[] = [];
+
+    for (let i = 0; i < 4; i++) {
+      const isAttn = i === 3;
+      const layerGrp = new THREE.Group();
+      root.add(layerGrp);
+
+      const stageMixer: QwenStageId = isAttn ? 'gated-attn-block' : 'gdn-block';
+
+      // Left Sub-block: Token Mixer (GDN or Gated Full Attn) at x = -1.05
+      const mixer = createSolidBlock(
+        2.05,
+        0.52,
+        1.15,
+        isAttn ? 0x14263b : 0x112921,
+        isAttn ? 0x6b9bd2 : 0x6cb894,
+        0.65,
+        0.88,
+        stageMixer
+      );
+      mixer.group.position.set(MAIN_X - 1.12, 0, 0);
+      layerGrp.add(mixer.group);
+      track(stageMixer, mixer.mesh, mixer.edges);
+
+      // Left-front tiny Norm strip
+      const normStrip = createSolidBlock(
+        0.12,
+        0.52,
+        1.15,
         0xa0a8b4,
         0xf4f1ea,
-        0.55,
-        0.85,
-        'input-norm'
+        0.5,
+        0.7,
+        stageMixer
       );
-      normRail.group.position.set(0, 0.2, 1.05);
-      stratumInput.add(normRail.group);
-      registerVisual('input-norm', normRail.mesh, normRail.wireframe);
-    }
+      normStrip.group.position.set(MAIN_X - 2.24, 0, 0);
+      layerGrp.add(normStrip.group);
+      track(stageMixer, normStrip.mesh, normStrip.edges);
 
-    // =========================================================================
-    // STRATUM 1 (3 LAYERS): 3× Gated DeltaNet (GDN) + O(1) Constant State Cubes
-    // =========================================================================
-    const gdnLayerGroups: THREE.Group[] = [];
-    const gdnStateCubes: THREE.Mesh[] = [];
-    for (let i = 0; i < 3; i++) {
-      const layerGrp = new THREE.Group();
-      tower.add(layerGrp);
-      gdnLayerGroups.push(layerGrp);
+      // Memory block attached directly behind/beside each Mixer to show O(1) vs O(N)
+      let stateCube: THREE.Mesh | undefined;
+      let kvSlab: THREE.Group | undefined;
 
-      // Main linear-attention deck
-      const deck = createBlueprintBox(
-        4.2,
-        0.24,
-        2.7,
-        0x122620,
-        0x6cb894,
+      if (!isAttn) {
+        // Fixed O(1) DeltaNet State Cube [B, 64, 128, 128] mounted cleanly at Z = -1.1
+        const st = createSolidBlock(
+          0.62,
+          0.44,
+          0.62,
+          0x1e5742,
+          0x6cb894,
+          0.72,
+          0.95,
+          'gdn-block'
+        );
+        st.group.position.set(MAIN_X - 1.12, 0, -1.15);
+        layerGrp.add(st.group);
+        track('gdn-block', st.mesh, st.edges);
+        stateCube = st.mesh;
+
+        layerGrp.add(
+          createArrowLine(
+            [
+              new THREE.Vector3(MAIN_X - 1.12, 0, -0.58),
+              new THREE.Vector3(MAIN_X - 1.12, 0, -0.84),
+            ],
+            0x6cb894,
+            0.7
+          )
+        );
+      } else {
+        // L4 Gated Full Attention: Output Gate bar on front + Morphing O(N) KV Cache Slab at Z = -1.25
+        const gateBar = createSolidBlock(
+          1.9,
+          0.12,
+          0.16,
+          0x6b9bd2,
+          0xc6e0ff,
+          0.8,
+          0.95,
+          'gated-attn-block'
+        );
+        gateBar.group.position.set(MAIN_X - 1.12, 0.24, 0.56);
+        layerGrp.add(gateBar.group);
+        track('gated-attn-block', gateBar.mesh, gateBar.edges);
+
+        kvSlab = new THREE.Group();
+        kvSlab.position.set(MAIN_X - 1.12, 0, -1.15);
+        layerGrp.add(kvSlab);
+
+        const slab = createSolidBlock(
+          0.76,
+          0.46,
+          0.82,
+          0x214a78,
+          0x6b9bd2,
+          0.68,
+          0.95,
+          'gated-attn-block'
+        );
+        // Anchor front edge so it grows cleanly backward in -Z when toggling 1M!
+        slab.group.position.set(0, 0, -0.41);
+        kvSlab.add(slab.group);
+        track('gated-attn-block', slab.mesh, slab.edges);
+
+        layerGrp.add(
+          createArrowLine(
+            [
+              new THREE.Vector3(MAIN_X - 1.12, 0, -0.58),
+              new THREE.Vector3(MAIN_X - 1.12, 0, -1.15),
+            ],
+            0x6b9bd2,
+            0.8
+          )
+        );
+      }
+
+      // Horizontal residual link: Mixer → Paired MoE inside the SAME layer!
+      layerGrp.add(
+        createArrowLine(
+          [
+            new THREE.Vector3(MAIN_X - 0.08, 0, 0),
+            new THREE.Vector3(MAIN_X + 0.36, 0, 0),
+          ],
+          0xf4f1ea,
+          0.55
+        )
+      );
+
+      // Right Sub-block: Paired 512-Expert MoE FFN (present on EVERY SINGLE LAYER!)
+      const moeFrame = createSolidBlock(
+        2.15,
+        0.52,
+        1.15,
+        0x171414,
+        0xd97757,
         0.52,
         0.72,
-        'gdn-stack'
+        'moe-ffn'
       );
-      layerGrp.add(deck.group);
-      registerVisual('gdn-stack', deck.mesh, deck.wireframe);
+      moeFrame.group.position.set(MAIN_X + 1.44, 0, 0);
+      layerGrp.add(moeFrame.group);
+      track('moe-ffn', moeFrame.mesh, moeFrame.edges);
 
-      // Delta-rule inner signal bar
-      const bar = createBlueprintBox(
-        3.4,
-        0.06,
-        0.14,
-        0x6cb894,
-        0x9be3bf,
-        0.65,
-        0.85,
-        'gdn-stack'
-      );
-      bar.group.position.set(0, 0.15, 1.1);
-      layerGrp.add(bar.group);
-      registerVisual('gdn-stack', bar.mesh, bar.wireframe);
-
-      // Fixed O(1) Recurrent State Cube mounted on right flank
-      const stateCube = createBlueprintBox(
-        0.78,
-        0.38,
-        0.78,
-        0x1e4d3c,
-        0x6cb894,
-        0.68,
-        0.95,
-        'gdn-stack'
-      );
-      stateCube.group.position.set(2.95, 0, 0);
-      layerGrp.add(stateCube.group);
-      registerVisual('gdn-stack', stateCube.mesh, stateCube.wireframe);
-      gdnStateCubes.push(stateCube.mesh);
-
-      // Conduit line connecting layer deck to O(1) state cube
-      const connGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(2.1, 0, 0),
-        new THREE.Vector3(2.56, 0, 0),
-      ]);
-      const connLine = new THREE.Line(
-        connGeom,
-        new THREE.LineBasicMaterial({
-          color: 0x6cb894,
-          transparent: true,
-          opacity: 0.65,
-        })
-      );
-      layerGrp.add(connLine);
-    }
-
-    // =========================================================================
-    // STRATUM 2 (LAYER 4 / 4): 1× Gated Full Attention + Morphing O(N) KV Slab
-    // =========================================================================
-    const stratumAttn = new THREE.Group();
-    tower.add(stratumAttn);
-
-    let kvSlabGroup: THREE.Group;
-    {
-      const deck = createBlueprintBox(
-        4.2,
-        0.3,
-        2.7,
-        0x142234,
-        0x6b9bd2,
-        0.62,
-        0.85,
-        'gated-attn'
-      );
-      stratumAttn.add(deck.group);
-      registerVisual('gated-attn', deck.mesh, deck.wireframe);
-
-      // Sigmoid Output Gate Bar along front
-      const gateBar = createBlueprintBox(
-        3.8,
-        0.1,
-        0.18,
-        0x6b9bd2,
-        0xb4d4f7,
-        0.75,
-        0.95,
-        'gated-attn'
-      );
-      gateBar.group.position.set(0, 0.2, 1.15);
-      stratumAttn.add(gateBar.group);
-      registerVisual('gated-attn', gateBar.mesh, gateBar.wireframe);
-
-      // Dynamic O(N) KV Cache Slab on right flank (grows dramatically in 1M mode!)
-      kvSlabGroup = new THREE.Group();
-      kvSlabGroup.position.set(2.95, 0, 0);
-      stratumAttn.add(kvSlabGroup);
-
-      const kvSlab = createBlueprintBox(
-        0.88,
-        0.42,
-        1.15,
-        0x21446b,
-        0x6b9bd2,
-        0.58,
-        0.95,
-        'gated-attn'
-      );
-      kvSlabGroup.add(kvSlab.group);
-      registerVisual('gated-attn', kvSlab.mesh, kvSlab.wireframe);
-
-      // Conduit line
-      const connGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(2.1, 0, 0),
-        new THREE.Vector3(2.51, 0, 0),
-      ]);
-      const connLine = new THREE.Line(
-        connGeom,
-        new THREE.LineBasicMaterial({
-          color: 0x6b9bd2,
-          transparent: true,
-          opacity: 0.75,
-        })
-      );
-      stratumAttn.add(connLine);
-    }
-
-    // =========================================================================
-    // STRATUM 3: High-Sparsity MoE Matrix (96 micro-experts + 1 Shared Expert)
-    // =========================================================================
-    const stratumMoe = new THREE.Group();
-    tower.add(stratumMoe);
-
-    interface ExpertUnit {
-      group: THREE.Group;
-      mesh: THREE.Mesh;
-      mat: THREE.MeshPhysicalMaterial;
-      edgesMat: THREE.LineBasicMaterial;
-      basePos: THREE.Vector3;
-    }
-
-    const experts: ExpertUnit[] = [];
-    {
-      // Subtle carrier tray
-      const tray = createBlueprintBox(
-        4.6,
-        0.08,
-        3.1,
-        0x111318,
-        0x3a404c,
-        0.65,
-        0.5,
-        'moe-grid'
-      );
-      tray.group.position.y = -0.14;
-      stratumMoe.add(tray.group);
-      registerVisual('moe-grid', tray.mesh, tray.wireframe);
-
-      // 12 x 8 = 96 routed expert micro-cubes
-      const cols = 12;
-      const rows = 8;
-      const spacingX = 0.34;
-      const spacingZ = 0.34;
-      const startX = -((cols - 1) * spacingX) / 2;
-      const startZ = -((rows - 1) * spacingZ) / 2;
-
-      const cubeGeom = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-      const cubeEdgesGeom = new THREE.EdgesGeometry(cubeGeom);
-
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          // Leave central 2x2 slot open for Shared Expert core
-          if ((r === 3 || r === 4) && (c === 5 || c === 6)) continue;
-
-          const x = startX + c * spacingX;
-          const z = startZ + r * spacingZ;
-          const grp = new THREE.Group();
-          grp.position.set(x, 0.04, z);
-
-          const mat = new THREE.MeshPhysicalMaterial({
-            color: 0x161921,
-            emissive: 0x000000,
+      // 8 x 3 miniature expert grid inside each layer's MoE block (representing 512 routed + 1 shared)
+      const moeCells: { mesh: THREE.Mesh; mat: THREE.MeshPhysicalMaterial }[] = [];
+      const cellGeom = new THREE.BoxGeometry(0.18, 0.24, 0.22);
+      for (let c = 0; c < 8; c++) {
+        for (let r = 0; r < 3; r++) {
+          const isShared = c === 0 && r === 1;
+          const cellMat = new THREE.MeshPhysicalMaterial({
+            color: isShared ? 0xdfb06e : 0x201c1c,
             transparent: true,
-            opacity: 0.72,
+            opacity: isShared ? 0.92 : 0.65,
             roughness: 0.3,
-            metalness: 0.25,
           });
-          const mesh = new THREE.Mesh(cubeGeom, mat);
-          mesh.userData = { moduleId: 'moe-grid', baseOpacity: 0.72 };
-
-          const edgesMat = new THREE.LineBasicMaterial({
-            color: 0x3b4252,
-            transparent: true,
-            opacity: 0.45,
-          });
-          const wire = new THREE.LineSegments(cubeEdgesGeom, edgesMat);
-          wire.userData = { moduleId: 'moe-grid', baseEdgeOpacity: 0.45 };
-
-          grp.add(mesh);
-          grp.add(wire);
-          stratumMoe.add(grp);
-
-          registerVisual('moe-grid', mesh, wire);
-          experts.push({
-            group: grp,
-            mesh,
-            mat,
-            edgesMat,
-            basePos: new THREE.Vector3(x, 0.04, z),
-          });
+          const cell = new THREE.Mesh(cellGeom, cellMat);
+          cell.position.set(
+            MAIN_X + 0.62 + c * 0.235,
+            0.02,
+            -0.3 + r * 0.3
+          );
+          layerGrp.add(cell);
+          track('moe-ffn', cell);
+          if (!isShared) {
+            moeCells.push({ mesh: cell, mat: cellMat });
+          }
         }
       }
 
-      // Always-Active Shared Expert Core in the center (warm amber gold)
-      const shared = createBlueprintBox(
-        0.58,
-        0.38,
-        0.58,
-        0xdfb06e,
-        0xf7dcb0,
-        0.78,
-        0.95,
-        'moe-grid'
+      // Residual Skip Arc curving cleanly over the front of the layer
+      const skipCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(MAIN_X - 2.1, 0.16, 0.62),
+        new THREE.Vector3(MAIN_X + 0.25, 0.42, 0.92),
+        new THREE.Vector3(MAIN_X + 2.5, 0.16, 0.62)
       );
-      shared.group.position.set(0, 0.11, 0);
-      stratumMoe.add(shared.group);
-      registerVisual('moe-grid', shared.mesh, shared.wireframe);
+      layerGrp.add(
+        createArrowLine(skipCurve.getPoints(18), 0x8f98a6, 0.35)
+      );
+
+      detailLayers.push({ group: layerGrp, isAttn, kvSlab, stateCube, moeCells });
     }
 
-    // Dynamic curved routing arcs inside MoE stratum
-    const routingArcGroup = new THREE.Group();
-    stratumMoe.add(routingArcGroup);
-    let activeExpertIndices: number[] = [5, 29, 61, 82];
-
-    const rebuildRoutingArcs = (indices: number[]) => {
-      while (routingArcGroup.children.length > 0) {
-        const child = routingArcGroup.children.pop() as THREE.Line;
-        child.geometry.dispose();
-        (child.material as THREE.Material).dispose();
-      }
-
-      indices.forEach((idx) => {
-        const exp = experts[idx];
-        if (!exp) return;
-        const start = new THREE.Vector3(0, -0.35, 0);
-        const end = new THREE.Vector3(exp.basePos.x, 0.18, exp.basePos.z);
-        const mid = new THREE.Vector3(
-          exp.basePos.x * 0.55,
-          0.52,
-          exp.basePos.z * 0.55
-        );
-        const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-        const points = curve.getPoints(20);
-        const geom = new THREE.BufferGeometry().setFromPoints(points);
-        const mat = new THREE.LineBasicMaterial({
-          color: 0xd97757,
-          transparent: true,
-          opacity: 0.85,
-        });
-        routingArcGroup.add(new THREE.Line(geom, mat));
-      });
-    };
-    rebuildRoutingArcs(activeExpertIndices);
-
-    // =========================================================================
-    // STRATUM 4: Top MTP Multi-Token Prediction Head
-    // =========================================================================
-    const stratumMtp = new THREE.Group();
-    tower.add(stratumMtp);
-    const mtpPrisms: THREE.Group[] = [];
+    // 3. BOTTOM-LEFT: Final RMSNorm + LM Head [4096 → 248320]
+    const grpLmHead = new THREE.Group();
+    grpLmHead.position.set(MAIN_X - 1.0, -3.25, 0);
+    root.add(grpLmHead);
     {
-      const head = createBlueprintBox(
-        2.7,
-        0.24,
-        1.7,
-        0x261712,
-        0xd97757,
-        0.65,
+      const lm = createSolidBlock(
+        2.3,
+        0.56,
+        1.15,
+        0x261f14,
+        0xdfb06e,
+        0.72,
         0.9,
-        'mtp-head'
+        'lm-head'
       );
-      stratumMtp.add(head.group);
-      registerVisual('mtp-head', head.mesh, head.wireframe);
-
-      // 3 speculative parallel token prediction prisms (t+1, t+2, t+3)
-      [-0.75, 0, 0.75].forEach((offsetX) => {
-        const prism = createBlueprintBox(
-          0.34,
-          0.34,
-          0.34,
-          0xd97757,
-          0xf4f1ea,
-          0.62,
-          0.95,
-          'mtp-head'
-        );
-        prism.group.position.set(offsetX, 0.56, 0);
-        stratumMtp.add(prism.group);
-        registerVisual('mtp-head', prism.mesh, prism.wireframe);
-        mtpPrisms.push(prism.group);
-      });
+      grpLmHead.add(lm.group);
+      track('lm-head', lm.mesh, lm.edges);
     }
 
-    // =========================================================================
-    // CENTRAL RESIDUAL SPINE + ANIMATED TOKEN PARTICLES
-    // =========================================================================
-    const spineGeom = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, -2.8, 0),
-      new THREE.Vector3(0, 3.6, 0),
-    ]);
-    const spineLine = new THREE.Line(
-      spineGeom,
-      new THREE.LineBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.14,
-      })
+    // 4. BOTTOM-RIGHT: REAL MTP MODULE (Concat [8192] → Linear Proj [4096] → MTP Layer → Shared LM Head)
+    const grpMtp = new THREE.Group();
+    grpMtp.position.set(MAIN_X + 1.95, -3.25, 0);
+    root.add(grpMtp);
+    {
+      // Stage A: Concat [h_t || Emb(x_{t+1})] -> 8192 (two joined halves!)
+      const concatBlock = createSolidBlock(
+        1.75,
+        0.24,
+        0.9,
+        0x2a1813,
+        0xe5957a,
+        0.7,
+        0.9,
+        'mtp-branch'
+      );
+      concatBlock.group.position.set(0, 0.34, 0);
+      grpMtp.add(concatBlock.group);
+      track('mtp-branch', concatBlock.mesh, concatBlock.edges);
+
+      // Stage B: Linear Proj (8192 -> 4096) + 1× MTP Transformer Block
+      const mtpBlock = createSolidBlock(
+        1.45,
+        0.38,
+        0.9,
+        0x331b15,
+        0xd97757,
+        0.75,
+        0.95,
+        'mtp-branch'
+      );
+      mtpBlock.group.position.set(0, -0.14, 0);
+      grpMtp.add(mtpBlock.group);
+      track('mtp-branch', mtpBlock.mesh, mtpBlock.edges);
+
+      // Explicit feedback wire routing MTP output into the Shared LM Head!
+      const shareCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(-0.74, -0.14, 0.15),
+        new THREE.Vector3(-1.25, -0.45, 0.55),
+        new THREE.Vector3(-1.8, -0.05, 0.25)
+      );
+      grpMtp.add(createArrowLine(shareCurve.getPoints(16), 0xdfb06e, 0.85));
+    }
+
+    // Downward connecting vertical spine between strata (Embedding ↓ L1 ↓ L2 ↓ L3 ↓ L4 ↓ LM Head & MTP)
+    const downSpine = createArrowLine(
+      [
+        new THREE.Vector3(MAIN_X, 3.4, 0),
+        new THREE.Vector3(MAIN_X, -2.95, 0),
+      ],
+      0xffffff,
+      0.18
     );
-    tower.add(spineLine);
+    root.add(downSpine);
 
-    const particleCount = 22;
-    const particleGeom = new THREE.SphereGeometry(0.055, 10, 10);
-    const particles: {
-      mesh: THREE.Mesh;
-      mat: THREE.MeshBasicMaterial;
-      phase: number;
-      radialX: number;
-      radialZ: number;
-    }[] = [];
+    // =========================================================================
+    // TOP-TO-BOTTOM FLOWING TENSOR PACKETS + ACTIVE HIGHLIGHT PACKET
+    // =========================================================================
+    const packetGeom = new THREE.SphereGeometry(0.11, 16, 16);
+    const activePacketMat = new THREE.MeshBasicMaterial({ color: 0xf4f1ea });
+    const activePacket = new THREE.Mesh(packetGeom, activePacketMat);
+    root.add(activePacket);
 
-    for (let i = 0; i < particleCount; i++) {
+    // Glowing halo ring around active tensor packet
+    const haloGeom = new THREE.RingGeometry(0.16, 0.22, 24);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xd97757,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const packetHalo = new THREE.Mesh(haloGeom, haloMat);
+    activePacket.add(packetHalo);
+
+    // Subtle secondary top-down stream particles
+    const streamCount = 16;
+    const streamGeom = new THREE.SphereGeometry(0.048, 10, 10);
+    const streamDots: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; offset: number }[] = [];
+    for (let i = 0; i < streamCount; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0x6cb894,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.75,
       });
-      const mesh = new THREE.Mesh(particleGeom, mat);
-      const angle = (i / particleCount) * Math.PI * 2 * 3;
-      const radius = 0.08 + (i % 3) * 0.08;
-      particles.push({
-        mesh,
-        mat,
-        phase: i / particleCount,
-        radialX: Math.cos(angle) * radius,
-        radialZ: Math.sin(angle) * radius,
-      });
-      tower.add(mesh);
+      const mesh = new THREE.Mesh(streamGeom, mat);
+      root.add(mesh);
+      streamDots.push({ mesh, mat, offset: i / streamCount });
     }
 
     // =========================================================================
-    // RAYCASTER INTERACTION (Click & Hover)
+    // RAYCASTER CLICK HANDLER
     // =========================================================================
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let pointerDownPos = { x: 0, y: 0 };
+    let downXY = { x: 0, y: 0 };
 
-    const getHitModule = (clientX: number, clientY: number): QwenModuleId | null => {
+    const pickStage = (cx: number, cy: number): QwenStageId | null => {
       const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      pointer.x = ((cx - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((cy - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(pickableMeshes, false);
-      if (hits.length > 0) {
-        return (hits[0].object.userData.moduleId as QwenModuleId) ?? null;
-      }
-      return null;
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (userDragging) return;
-      const hit = getHitModule(e.clientX, e.clientY);
-      setHoveredModule(hit);
-      renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+      const hits = raycaster.intersectObjects(pickables, false);
+      return hits.length > 0 ? (hits[0].object.userData.stageId as QwenStageId) : null;
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
+      downXY = { x: e.clientX, y: e.clientY };
     };
-
     const onPointerUp = (e: PointerEvent) => {
-      const dist = Math.hypot(
-        e.clientX - pointerDownPos.x,
-        e.clientY - pointerDownPos.y
-      );
-      // Only treat as a click if pointer moved less than 6px (not an orbit drag)
-      if (dist < 6) {
-        const hit = getHitModule(e.clientX, e.clientY);
-        if (hit) {
-          stateRef.current.onSelectModule(hit);
-        }
+      if (Math.hypot(e.clientX - downXY.x, e.clientY - downXY.y) < 6) {
+        const hit = pickStage(e.clientX, e.clientY);
+        if (hit) stateRef.current.onSelectStage(hit);
       }
     };
+    const onPointerMove = (e: PointerEvent) => {
+      const hit = pickStage(e.clientX, e.clientY);
+      renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+    };
 
-    renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
 
-    // Responsive ResizeObserver
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
       const w = container.clientWidth;
@@ -672,165 +707,215 @@ export default function Qwen35Canvas({
     resizeObserver.observe(container);
 
     // =========================================================================
-    // ANIMATION LOOP (60fps smooth lerping)
+    // ANIMATION & 3D→2D LABEL PROJECTION LOOP
     // =========================================================================
     const clock = new THREE.Clock();
-    let elapsedPlaying = 0;
-    let lastRouteHop = 0;
-    let animFrameId = 0;
+    let playTime = 0;
+    let lastMoeSwitch = 0;
+    let activeMoeIdx = [2, 9, 17];
+    let animId = 0;
 
-    // Compact vs Exploded Y positions
-    const compactY = {
-      input: -2.55,
-      gdn: [-1.75, -1.05, -0.35],
-      attn: 0.45,
-      moe: 1.55,
-      mtp: 2.75,
+    // Top-to-bottom Y coordinates for compact vs exploded view
+    const compactLayersY = [2.25, 1.15, 0.05, -1.15];
+    const explodedLayersY = [2.6, 1.3, 0.0, -1.4];
+
+    detailLayers.forEach((dl, i) => (dl.group.position.y = compactLayersY[i]));
+
+    const activeMoEColor = new THREE.Color(0xd97757);
+    const idleMoEColor = new THREE.Color(0x201c1c);
+    const projVec = new THREE.Vector3();
+
+    const labelWorldResolvers: Record<string, () => THREE.Vector3> = {
+      'lbl-emb': () => new THREE.Vector3(MAIN_X + 2.3, grpEmbedding.position.y, 0.2),
+      'lbl-60l': () => new THREE.Vector3(-4.35, -3.95, 0.2),
+      'lbl-gdn': () =>
+        new THREE.Vector3(MAIN_X - 1.15, detailLayers[1].group.position.y + 0.42, 0.65),
+      'lbl-attn': () =>
+        new THREE.Vector3(MAIN_X - 1.15, detailLayers[3].group.position.y + 0.42, 0.65),
+      'lbl-moe': () =>
+        new THREE.Vector3(MAIN_X + 2.65, detailLayers[1].group.position.y, 0.2),
+      'lbl-lm': () => new THREE.Vector3(MAIN_X - 1.0, grpLmHead.position.y - 0.56, 0.3),
+      'lbl-mtp': () => new THREE.Vector3(MAIN_X + 2.05, grpMtp.position.y - 0.56, 0.3),
     };
-    const explodedY = {
-      input: -2.85,
-      gdn: [-1.9, -1.0, -0.1],
-      attn: 0.85,
-      moe: 1.95,
-      mtp: 3.05,
+
+    const getStagePacketTarget = (stage: QwenStageId): THREE.Vector3 => {
+      switch (stage) {
+        case 'embedding':
+          return new THREE.Vector3(MAIN_X, grpEmbedding.position.y, 0.7);
+        case 'macro-60l':
+          return new THREE.Vector3(-3.65, macroBracketY, 0.45);
+        case 'gdn-block':
+          return new THREE.Vector3(MAIN_X - 1.12, detailLayers[0].group.position.y, 0.72);
+        case 'gated-attn-block':
+          return new THREE.Vector3(MAIN_X - 1.12, detailLayers[3].group.position.y, 0.72);
+        case 'moe-ffn':
+          return new THREE.Vector3(MAIN_X + 1.44, detailLayers[2].group.position.y, 0.72);
+        case 'lm-head':
+          return new THREE.Vector3(MAIN_X - 1.0, grpLmHead.position.y, 0.72);
+        case 'mtp-branch':
+          return new THREE.Vector3(MAIN_X + 1.95, grpMtp.position.y + 0.1, 0.62);
+      }
     };
-
-    // Initialize positions
-    stratumInput.position.y = compactY.input;
-    gdnLayerGroups.forEach((g, idx) => (g.position.y = compactY.gdn[idx]));
-    stratumAttn.position.y = compactY.attn;
-    stratumMoe.position.y = compactY.moe;
-    stratumMtp.position.y = compactY.mtp;
-
-    const activeColor = new THREE.Color(0xd97757);
-    const activeEdgeColor = new THREE.Color(0xf7b9a1);
-    const idleColor = new THREE.Color(0x161921);
-    const idleEdgeColor = new THREE.Color(0x3b4252);
 
     const animate = () => {
-      animFrameId = requestAnimationFrame(animate);
+      animId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
-      const { exploded: isExp, contextMode: ctxMode, isPlaying: playing, selectedModule: sel } =
-        stateRef.current;
+      const {
+        exploded: isExp,
+        contextMode: ctxMode,
+        isPlaying: playing,
+        activeStage: curStage,
+      } = stateRef.current;
 
-      if (playing) {
-        elapsedPlaying += dt;
-      }
+      if (playing) playTime += dt;
 
-      // Smooth camera reset
       if (isResettingCam) {
         camera.position.lerp(DEFAULT_CAM_POS, 0.1);
         controls.target.lerp(DEFAULT_TARGET, 0.1);
         if (camera.position.distanceTo(DEFAULT_CAM_POS) < 0.05) {
           isResettingCam = false;
-          controls.autoRotate = true;
         }
       }
 
-      // Smooth Exploded View vertical interpolation + subtle zoom-fit scale so MTP/RMSNorm never clip
-      const targetY = isExp ? explodedY : compactY;
-      const targetTowerScale = isExp ? 0.9 : 1.0;
-      const nextScale = THREE.MathUtils.lerp(tower.scale.x, targetTowerScale, 0.09);
-      tower.scale.set(nextScale, nextScale, nextScale);
-      stratumInput.position.y = THREE.MathUtils.lerp(stratumInput.position.y, targetY.input, 0.09);
-      gdnLayerGroups.forEach((g, idx) => {
-        g.position.y = THREE.MathUtils.lerp(g.position.y, targetY.gdn[idx], 0.09);
-      });
-      stratumAttn.position.y = THREE.MathUtils.lerp(stratumAttn.position.y, targetY.attn, 0.09);
-      stratumMoe.position.y = THREE.MathUtils.lerp(stratumMoe.position.y, targetY.moe, 0.09);
-      stratumMtp.position.y = THREE.MathUtils.lerp(stratumMtp.position.y, targetY.mtp, 0.09);
+      // Smooth Exploded View vertical spacing + gentle zoom-fit scale
+      const targetYs = isExp ? explodedLayersY : compactLayersY;
+      const targetScale = isExp ? 0.92 : 1.0;
+      const s = THREE.MathUtils.lerp(root.scale.x, targetScale, 0.1);
+      root.scale.set(s, s, s);
 
-      // 16K vs 1M Context Morphing:
-      // Layer 4 Full Attention KV Slab expands dramatically O(N), while Layers 1-3 GDN cubes stay constant O(1)!
-      const targetKvScaleZ = ctxMode === '1M' ? 3.2 : 1.0;
-      const targetKvScaleX = ctxMode === '1M' ? 1.55 : 1.0;
-      kvSlabGroup.scale.z = THREE.MathUtils.lerp(kvSlabGroup.scale.z, targetKvScaleZ, 0.08);
-      kvSlabGroup.scale.x = THREE.MathUtils.lerp(kvSlabGroup.scale.x, targetKvScaleX, 0.08);
+      grpEmbedding.position.y = THREE.MathUtils.lerp(
+        grpEmbedding.position.y,
+        isExp ? 4.05 : 3.55,
+        0.1
+      );
+      grpLmHead.position.y = THREE.MathUtils.lerp(
+        grpLmHead.position.y,
+        isExp ? -3.45 : -3.05,
+        0.1
+      );
+      grpMtp.position.y = THREE.MathUtils.lerp(
+        grpMtp.position.y,
+        isExp ? -3.45 : -3.05,
+        0.1
+      );
 
-      // Gentle breathing pulse on fixed O(1) GDN state cubes to show constant-size state update
-      gdnStateCubes.forEach((cube, idx) => {
-        const s = 1 + Math.sin(elapsedPlaying * 2.4 + idx * 1.1) * 0.035;
-        cube.scale.set(s, s, s);
-      });
-
-      // Dynamic MoE Sparse Routing (4.3% activation hop every 1.6s)
-      if (playing && elapsedPlaying - lastRouteHop > 1.6) {
-        lastRouteHop = elapsedPlaying;
-        const chosen = new Set<number>();
-        while (chosen.size < 4 && chosen.size < experts.length) {
-          chosen.add(Math.floor(Math.random() * experts.length));
-        }
-        activeExpertIndices = Array.from(chosen);
-        rebuildRoutingArcs(activeExpertIndices);
-      }
-
-      // Animate MoE expert cubes (active ones glow warm terracotta & elevate slightly)
-      experts.forEach((exp, idx) => {
-        const isActive = activeExpertIndices.includes(idx);
-        const targetLift = isActive ? 0.16 : 0.04;
-        exp.group.position.y = THREE.MathUtils.lerp(exp.group.position.y, targetLift, 0.12);
-        exp.mat.color.lerp(isActive ? activeColor : idleColor, 0.12);
-        exp.edgesMat.color.lerp(isActive ? activeEdgeColor : idleEdgeColor, 0.12);
-        exp.edgesMat.opacity = THREE.MathUtils.lerp(
-          exp.edgesMat.opacity,
-          isActive ? 0.95 : sel === 'moe-grid' ? 0.52 : 0.28,
-          0.12
+      detailLayers.forEach((dl, idx) => {
+        dl.group.position.y = THREE.MathUtils.lerp(
+          dl.group.position.y,
+          targetYs[idx],
+          0.1
         );
+        if (dl.kvSlab) {
+          // 16K vs 1M Context morphing on Layer 4 KV Cache Slab (grows backwards in -Z)
+          const targetKvZ = ctxMode === '1M' ? 3.5 : 1.0;
+          dl.kvSlab.scale.z = THREE.MathUtils.lerp(dl.kvSlab.scale.z, targetKvZ, 0.08);
+        }
+        if (dl.stateCube) {
+          // O(1) constant state gently breathes without changing size
+          const pulse = 1 + Math.sin(playTime * 2.5 + idx) * 0.03;
+          dl.stateCube.scale.set(pulse, pulse, pulse);
+        }
       });
 
-      // Gentle hover on MTP speculative prisms
-      mtpPrisms.forEach((p, idx) => {
-        p.position.y = 0.56 + Math.sin(elapsedPlaying * 2.6 + idx * 0.9) * 0.06;
-        p.rotation.y = elapsedPlaying * 0.4 + idx * 0.5;
-      });
+      // Sparse MoE expert activation hop across all 4 paired MoE blocks
+      if (playing && playTime - lastMoeSwitch > 1.4) {
+        lastMoeSwitch = playTime;
+        const set = new Set<number>();
+        while (set.size < 3) set.add(Math.floor(Math.random() * 23));
+        activeMoeIdx = Array.from(set);
+      }
 
-      // Selection emphasis across strata
-      (Object.keys(moduleVisuals) as QwenModuleId[]).forEach((modId) => {
-        const isSel = modId === sel;
-        const { edges } = moduleVisuals[modId];
-        if (modId === 'moe-grid') return; // MoE handles its own dynamic expert glow
-        edges.forEach((line) => {
-          const mat = line.material as THREE.LineBasicMaterial;
-          const base = (line.userData.baseEdgeOpacity as number) ?? 0.7;
-          const desired = isSel ? Math.min(1, base + 0.25) : base * 0.42;
-          mat.opacity = THREE.MathUtils.lerp(mat.opacity, desired, 0.1);
+      detailLayers.forEach((dl, layerOffset) => {
+        dl.moeCells.forEach((cell, cIdx) => {
+          const lit = activeMoeIdx.includes((cIdx + layerOffset * 5) % 23);
+          cell.mat.color.lerp(lit ? activeMoEColor : idleMoEColor, 0.14);
         });
       });
 
-      // Rising token particles along residual stream
-      const minY = stratumInput.position.y;
-      const maxY = stratumMtp.position.y + 0.6;
-      const span = maxY - minY;
-      particles.forEach((p) => {
-        const t = (p.phase + elapsedPlaying * 0.22) % 1;
-        const y = minY + t * span;
-        p.mesh.position.set(p.radialX, y, p.radialZ);
-
-        // Color transitions by stratum
-        if (y < stratumAttn.position.y - 0.2) {
-          p.mat.color.setHex(0x6cb894); // GDN Emerald
-        } else if (y < stratumMoe.position.y - 0.3) {
-          p.mat.color.setHex(0x6b9bd2); // Full Attn Steel Blue
-        } else {
-          p.mat.color.setHex(0xd97757); // MoE / MTP Terracotta
-        }
-        p.mat.opacity = Math.sin(t * Math.PI) * 0.9;
+      // Highlight selected stage edges
+      (Object.keys(stageEdges) as QwenStageId[]).forEach((sid) => {
+        const isSel = sid === curStage;
+        stageEdges[sid].forEach((edge) => {
+          const mat = edge.material as THREE.LineBasicMaterial;
+          const base = (edge.userData.baseEdgeOpacity as number) ?? 0.75;
+          mat.opacity = THREE.MathUtils.lerp(
+            mat.opacity,
+            isSel ? 1.0 : base * 0.45,
+            0.12
+          );
+        });
       });
+
+      // TOP-TO-BOTTOM flowing data stream particles (Y goes HIGH -> LOW!)
+      const topY = grpEmbedding.position.y - 0.1;
+      const botY = grpLmHead.position.y + 0.1;
+      const span = topY - botY;
+      streamDots.forEach((d) => {
+        const t = (d.offset + playTime * 0.2) % 1; // 0 = TOP, 1 = BOTTOM
+        const y = topY - t * span;
+        // Zig-zag slightly between Mixer (left) and MoE (right) as it descends
+        const x =
+          y > detailLayers[3].group.position.y - 0.4 && y < detailLayers[0].group.position.y + 0.3
+            ? MAIN_X + Math.sin(t * Math.PI * 8) * 1.15
+            : MAIN_X - (y < -2.3 ? 0.65 : 0);
+        d.mesh.position.set(x, y, 0.65);
+
+        if (y > detailLayers[2].group.position.y - 0.5) {
+          d.mat.color.setHex(0x6cb894); // GDN Emerald
+        } else if (y > detailLayers[3].group.position.y - 0.5) {
+          d.mat.color.setHex(0x6b9bd2); // L4 Full Attn Blue
+        } else {
+          d.mat.color.setHex(0xdfb06e); // LM Head / MTP Gold
+        }
+        d.mat.opacity = Math.sin(t * Math.PI) * 0.85;
+      });
+
+      // Move active Tensor Packet cleanly to the currently inspected stage
+      const targetPacket = getStagePacketTarget(curStage);
+      activePacket.position.lerp(targetPacket, 0.14);
+      packetHalo.lookAt(camera.position);
 
       controls.update();
       renderer.render(scene, camera);
+
+      // Project crisp HTML labels directly to 2D screen coordinates (zero React re-renders!)
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      Object.entries(labelWorldResolvers).forEach(([id, getPos]) => {
+        const el = labelNodesRef.current[id];
+        if (!el) return;
+        projVec.copy(getPos()).multiplyScalar(root.scale.x);
+        projVec.project(camera);
+        if (projVec.z > 1) {
+          el.style.opacity = '0';
+          return;
+        }
+        const sx = (projVec.x * 0.5 + 0.5) * width;
+        const sy = (-projVec.y * 0.5 + 0.5) * height;
+        el.style.opacity = '1';
+        el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
+      });
+
+      // Project active live Tensor Shape Pill right beside the glowing packet!
+      const pEl = packetBadgeRef.current;
+      if (pEl) {
+        projVec.copy(activePacket.position).multiplyScalar(root.scale.x);
+        projVec.project(camera);
+        const sx = (projVec.x * 0.5 + 0.5) * width;
+        const sy = (-projVec.y * 0.5 + 0.5) * height;
+        pEl.style.transform = `translate3d(${sx}px, ${sy - 24}px, 0) translate(-50%, -100%)`;
+      }
     };
 
     animate();
 
     return () => {
-      cancelAnimationFrame(animFrameId);
+      cancelAnimationFrame(animId);
       resizeObserver.disconnect();
-      controls.removeEventListener('start', onControlStart);
-      controls.removeEventListener('end', onControlEnd);
-      renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -839,51 +924,86 @@ export default function Qwen35Canvas({
     };
   }, []);
 
+  const currentStageObj =
+    QWEN35_STAGES.find((s) => s.id === activeStage) ?? QWEN35_STAGES[0];
+
   if (webglError) {
     return (
-      <div className="h-[460px] flex items-center justify-center text-center p-8 text-[#9399A2] text-[13px]">
-        当前浏览器环境暂不支持 WebGL 3D 渲染，你可以继续浏览下方 2D 交互模拟器。
+      <div className="h-[520px] flex items-center justify-center text-center p-8 text-[#9399A2] text-[13px]">
+        当前浏览器环境暂不支持 WebGL 3D 渲染。
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-[460px] sm:h-[520px] select-none">
-      {/* Subtle radial architectural studio glow behind the 3D tower */}
+    <div className="relative w-full h-[520px] sm:h-[580px] overflow-hidden select-none">
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(circle at 48% 48%, rgba(108, 184, 148, 0.08) 0%, rgba(107, 155, 210, 0.05) 38%, rgba(8, 9, 10, 0) 72%)',
+            'radial-gradient(circle at 52% 48%, rgba(108, 184, 148, 0.06) 0%, rgba(107, 155, 210, 0.05) 40%, rgba(8, 9, 10, 0) 75%)',
         }}
       />
 
+      {/* WebGL Canvas */}
       <div ref={containerRef} className="w-full h-full" />
 
-      {/* Top-left floating HUD status / hover badge */}
-      <div className="absolute top-4 left-4 pointer-events-none flex flex-col gap-1.5">
-        <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#08090A]/80 backdrop-blur border border-white/[0.09] font-mono text-[10.5px] text-[#F4F1EA]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#6CB894] animate-pulse" />
-          <span>
-            {hoveredModule
-              ? `点击聚焦：${MODULE_LABELS[hoveredModule]}`
-              : `当前选中：${MODULE_LABELS[selectedModule]}`}
-          </span>
-        </div>
-        <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#08090A]/70 border border-white/[0.06] font-mono text-[10px] text-[#9399A2]">
-          <span>
-            右侧块对比：
-            <span className="text-[#6CB894]">青 = O(1) 恒定状态</span> ·{' '}
-            <span className="text-[#6B9BD2]">
-              蓝 = {contextMode} KV 平面
-            </span>
-          </span>
+      {/* 3D-Projected Semantic Architecture Labels */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        {labelSpecs.map((lbl) => {
+          const isSelected = lbl.stageId === activeStage;
+          return (
+            <button
+              key={lbl.id}
+              ref={(el) => {
+                labelNodesRef.current[lbl.id] = el;
+              }}
+              type="button"
+              onClick={() => onSelectStage(lbl.stageId)}
+              className={`pointer-events-auto absolute top-0 left-0 px-2 py-1 rounded-md backdrop-blur-md border text-left transition-colors cursor-pointer ${
+                isSelected
+                  ? 'bg-[#12161E]/95 border-white/35 shadow-[0_0_16px_rgba(0,0,0,0.75)] z-20'
+                  : 'bg-[#08090A]/82 border-white/[0.11] hover:border-white/25 z-10'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: lbl.accent }}
+                />
+                <span className="text-[10.5px] font-medium text-[#F4F1EA]">
+                  {lbl.title}
+                </span>
+              </div>
+              <div
+                className="font-mono text-[9.5px] whitespace-nowrap mt-0.5"
+                style={{ color: isSelected ? lbl.accent : '#9399A2' }}
+              >
+                {lbl.shape}
+              </div>
+            </button>
+          );
+        })}
+
+        {/* Floating Live Tensor Shape Pill Riding Above the Active Packet */}
+        <div
+          ref={packetBadgeRef}
+          className="absolute top-0 left-0 z-30 pointer-events-none px-2.5 py-1 rounded-full bg-[#D97757] text-[#08090A] font-mono text-[10px] font-semibold whitespace-nowrap shadow-[0_6px_20px_rgba(217,119,87,0.45)]"
+        >
+          ↓ {currentStageObj.flowShape}
         </div>
       </div>
 
-      {/* Bottom-left interaction hint */}
-      <div className="absolute bottom-3.5 left-4 pointer-events-none font-mono text-[10px] text-[#5E6570]">
-        左键拖拽旋转 · 滚轮缩放 · 点击任意 3D 层级拆解详情
+      {/* Top-Left Legend Strip */}
+      <div className="absolute top-3.5 left-3.5 pointer-events-none flex flex-wrap items-center gap-2">
+        <span className="px-2.5 py-1 rounded-md bg-[#08090A]/85 border border-white/[0.08] font-mono text-[10px] text-[#F4F1EA]">
+          ↓ 数据流向：Top (Embedding) → 15×(3:1) → Bottom (LM Head / MTP)
+        </span>
+      </div>
+
+      {/* Bottom-Left Controls Hint */}
+      <div className="absolute bottom-3 left-3.5 pointer-events-none font-mono text-[10px] text-[#5E6570]">
+        拖拽旋转 · 滚轮缩放 · 点击 3D 模块或标签追踪各步张量形状（当前 KV 对比：{contextMode}）
       </div>
     </div>
   );
