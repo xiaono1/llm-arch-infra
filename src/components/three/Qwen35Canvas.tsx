@@ -415,18 +415,18 @@ export default function Qwen35Canvas({
       let kvSlab: THREE.Group | undefined;
 
       if (!isAttn) {
-        // Fixed O(1) DeltaNet State Cube [B, 64, 128, 128] mounted cleanly at Z = -1.1
+        // Fixed O(1) DeltaNet State Cube [B, 64, 128, 128] mounted cleanly on front-left (+Z) so 16K vs 1M contrast is foreground-visible
         const st = createSolidBlock(
-          0.62,
+          0.56,
+          0.34,
           0.44,
-          0.62,
           0x1e5742,
           0x6cb894,
-          0.72,
+          0.76,
           0.95,
           'gdn-block'
         );
-        st.group.position.set(MAIN_X - 1.12, 0, -1.15);
+        st.group.position.set(MAIN_X - 1.48, 0, 0.96);
         layerGrp.add(st.group);
         track('gdn-block', st.mesh, st.edges);
         stateCube = st.mesh;
@@ -434,56 +434,56 @@ export default function Qwen35Canvas({
         layerGrp.add(
           createArrowLine(
             [
-              new THREE.Vector3(MAIN_X - 1.12, 0, -0.58),
-              new THREE.Vector3(MAIN_X - 1.12, 0, -0.84),
+              new THREE.Vector3(MAIN_X - 1.48, 0, 0.58),
+              new THREE.Vector3(MAIN_X - 1.48, 0, 0.74),
             ],
             0x6cb894,
-            0.7
+            0.75
           )
         );
       } else {
-        // L4 Gated Full Attention: Output Gate bar on front + Morphing O(N) KV Cache Slab at Z = -1.25
+        // L4 Gated Full Attention: Output Gate bar on top-front + Morphing O(N) KV Cache Slab protruding forward in +Z!
         const gateBar = createSolidBlock(
           1.9,
-          0.12,
-          0.16,
+          0.11,
+          0.14,
           0x6b9bd2,
           0xc6e0ff,
-          0.8,
-          0.95,
+          0.85,
+          0.98,
           'gated-attn-block'
         );
-        gateBar.group.position.set(MAIN_X - 1.12, 0.24, 0.56);
+        gateBar.group.position.set(MAIN_X - 1.12, 0.3, 0.52);
         layerGrp.add(gateBar.group);
         track('gated-attn-block', gateBar.mesh, gateBar.edges);
 
         kvSlab = new THREE.Group();
-        kvSlab.position.set(MAIN_X - 1.12, 0, -1.15);
+        kvSlab.position.set(MAIN_X - 1.48, 0, 0.74);
         layerGrp.add(kvSlab);
 
         const slab = createSolidBlock(
-          0.76,
-          0.46,
-          0.82,
-          0x214a78,
-          0x6b9bd2,
-          0.68,
-          0.95,
+          0.62,
+          0.36,
+          0.54,
+          0x23558a,
+          0x8ec5ff,
+          0.72,
+          0.98,
           'gated-attn-block'
         );
-        // Anchor front edge so it grows cleanly backward in -Z when toggling 1M!
-        slab.group.position.set(0, 0, -0.41);
+        // Anchor back edge at z=0 so scaling z projects unmistakably forward toward the viewer in 1M mode
+        slab.group.position.set(0, 0, 0.27);
         kvSlab.add(slab.group);
         track('gated-attn-block', slab.mesh, slab.edges);
 
         layerGrp.add(
           createArrowLine(
             [
-              new THREE.Vector3(MAIN_X - 1.12, 0, -0.58),
-              new THREE.Vector3(MAIN_X - 1.12, 0, -1.15),
+              new THREE.Vector3(MAIN_X - 1.48, 0, 0.58),
+              new THREE.Vector3(MAIN_X - 1.48, 0, 0.74),
             ],
-            0x6b9bd2,
-            0.8
+            0x8ec5ff,
+            0.9
           )
         );
       }
@@ -541,11 +541,11 @@ export default function Qwen35Canvas({
         }
       }
 
-      // Residual Skip Arc curving cleanly over the front of the layer
+      // Residual Skip Arc curving cleanly over the top (+Y) of the layer so front (+Z) stays unobstructed
       const skipCurve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(MAIN_X - 2.1, 0.16, 0.62),
-        new THREE.Vector3(MAIN_X + 0.25, 0.42, 0.92),
-        new THREE.Vector3(MAIN_X + 2.5, 0.16, 0.62)
+        new THREE.Vector3(MAIN_X - 2.1, 0.26, 0.0),
+        new THREE.Vector3(MAIN_X + 0.25, 0.56, 0.0),
+        new THREE.Vector3(MAIN_X + 2.5, 0.26, 0.0)
       );
       layerGrp.add(
         createArrowLine(skipCurve.getPoints(18), 0x8f98a6, 0.35)
@@ -726,14 +726,14 @@ export default function Qwen35Canvas({
     const projVec = new THREE.Vector3();
 
     const labelWorldResolvers: Record<string, () => THREE.Vector3> = {
-      'lbl-emb': () => new THREE.Vector3(MAIN_X + 2.3, grpEmbedding.position.y, 0.2),
+      'lbl-emb': () => new THREE.Vector3(MAIN_X + 2.45, grpEmbedding.position.y, 0.2),
       'lbl-60l': () => new THREE.Vector3(-4.35, -3.95, 0.2),
       'lbl-gdn': () =>
-        new THREE.Vector3(MAIN_X - 1.15, detailLayers[1].group.position.y + 0.42, 0.65),
+        new THREE.Vector3(MAIN_X - 1.15, detailLayers[1].group.position.y + 0.44, 0.65),
       'lbl-attn': () =>
-        new THREE.Vector3(MAIN_X - 1.15, detailLayers[3].group.position.y + 0.42, 0.65),
+        new THREE.Vector3(MAIN_X - 1.25, detailLayers[3].group.position.y - 0.56, 0.85),
       'lbl-moe': () =>
-        new THREE.Vector3(MAIN_X + 2.65, detailLayers[1].group.position.y, 0.2),
+        new THREE.Vector3(MAIN_X + 2.75, detailLayers[1].group.position.y, 0.2),
       'lbl-lm': () => new THREE.Vector3(MAIN_X - 1.0, grpLmHead.position.y - 0.56, 0.3),
       'lbl-mtp': () => new THREE.Vector3(MAIN_X + 2.05, grpMtp.position.y - 0.56, 0.3),
     };
@@ -741,13 +741,13 @@ export default function Qwen35Canvas({
     const getStagePacketTarget = (stage: QwenStageId): THREE.Vector3 => {
       switch (stage) {
         case 'embedding':
-          return new THREE.Vector3(MAIN_X, grpEmbedding.position.y, 0.7);
+          return new THREE.Vector3(MAIN_X - 0.6, grpEmbedding.position.y - 0.22, 0.72);
         case 'macro-60l':
           return new THREE.Vector3(-3.65, macroBracketY, 0.45);
         case 'gdn-block':
           return new THREE.Vector3(MAIN_X - 1.12, detailLayers[0].group.position.y, 0.72);
         case 'gated-attn-block':
-          return new THREE.Vector3(MAIN_X - 1.12, detailLayers[3].group.position.y, 0.72);
+          return new THREE.Vector3(MAIN_X - 1.12, detailLayers[3].group.position.y + 0.16, 0.72);
         case 'moe-ffn':
           return new THREE.Vector3(MAIN_X + 1.44, detailLayers[2].group.position.y, 0.72);
         case 'lm-head':
@@ -806,8 +806,8 @@ export default function Qwen35Canvas({
           0.1
         );
         if (dl.kvSlab) {
-          // 16K vs 1M Context morphing on Layer 4 KV Cache Slab (grows backwards in -Z)
-          const targetKvZ = ctxMode === '1M' ? 3.5 : 1.0;
+          // 16K vs 1M Context morphing on Layer 4 KV Cache Slab (shoots unmistakably forward in +Z!)
+          const targetKvZ = ctxMode === '1M' ? 4.2 : 1.0;
           dl.kvSlab.scale.z = THREE.MathUtils.lerp(dl.kvSlab.scale.z, targetKvZ, 0.08);
         }
         if (dl.stateCube) {
@@ -897,14 +897,18 @@ export default function Qwen35Canvas({
         el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
       });
 
-      // Project active live Tensor Shape Pill right beside the glowing packet!
+      // Project active live Tensor Shape Pill right beside the glowing packet (flip below when near top HUD!)
       const pEl = packetBadgeRef.current;
       if (pEl) {
         projVec.copy(activePacket.position).multiplyScalar(root.scale.x);
         projVec.project(camera);
         const sx = (projVec.x * 0.5 + 0.5) * width;
         const sy = (-projVec.y * 0.5 + 0.5) * height;
-        pEl.style.transform = `translate3d(${sx}px, ${sy - 24}px, 0) translate(-50%, -100%)`;
+        if (sy < 115) {
+          pEl.style.transform = `translate3d(${sx}px, ${sy + 18}px, 0) translate(-50%, 0%)`;
+        } else {
+          pEl.style.transform = `translate3d(${sx}px, ${sy - 20}px, 0) translate(-50%, -100%)`;
+        }
       }
     };
 
