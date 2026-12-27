@@ -113,7 +113,7 @@ function buildQwen35VerticalChain(): {
     inShape: '[B, S]',
     outShape: '[B, S, 4096]',
     summary: '词嵌入矩阵 [248320 × 4096]（1.02B 参数，3D 体积按 P^(1/3) 真实缩放）。',
-  }, 0.45);
+  }, 0.34);
   edges.push({ from: inputNode.id, to: embNode.id, kind: 'data' });
 
   let prevId = embNode.id;
@@ -127,7 +127,7 @@ function buildQwen35VerticalChain(): {
   ];
 
   blockDefs.forEach((b) => {
-    const groupTopY = cursorY - 0.58;
+    const groupTopY = cursorY - 0.34;
     const mixParamsB = b.isAttn ? 0.11 : 0.07;
     const mixColor = b.isAttn ? '#7EA8E8' : '#52C79A';
 
@@ -143,7 +143,7 @@ function buildQwen35VerticalChain(): {
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096]',
       summary: '零中心归一化，抑制深层混合架构与 RL 阶段权重漂移（仅 4K 参数，呈极薄切片）。',
-    }, 0.72);
+    }, 0.46);
     edges.push({ from: prevId, to: n1.id, kind: 'data' });
 
     const mix = pushNode({
@@ -166,7 +166,7 @@ function buildQwen35VerticalChain(): {
       summary: b.isAttn
         ? '每 4 层 1 层（全网 15 层）：32Q:2KV 极致 16:1 GQA + Sigmoid 输出门控。注意其 0.11B 体积约为 GDN 的 1.57 倍，但远小于下方 MoE！'
         : '每 4 层占 3 层（全网 45 层）：O(1) 恒定递归状态 [B, 64, 128, 128]。仅 0.07B 参数，体积仅为配对 MoE 的 1/92！',
-    }, 0.28);
+    }, 0.22);
     edges.push({ from: n1.id, to: mix.id, kind: 'data' });
 
     const a1 = pushNode({
@@ -175,13 +175,13 @@ function buildQwen35VerticalChain(): {
       kind: 'add',
       paramsB: 0,
       paramsText: '0',
-      size: [0.24, 0.24, 0.24],
+      size: [0.22, 0.22, 0.22],
       color: '#CBD5E1',
       groupId: b.prefix,
       inShape: '2 × [B, S, 4096]',
       outShape: '[B, S, 4096]',
       summary: 'x ← x + Mixer(RMSNorm(x)) 残差汇合点。',
-    }, 0.26);
+    }, 0.2);
     edges.push({ from: mix.id, to: a1.id, kind: 'data' });
     edges.push({ from: n1.id, to: a1.id, kind: 'residual', arcOutX: 1.55 });
 
@@ -197,7 +197,7 @@ function buildQwen35VerticalChain(): {
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096]',
       summary: '稀疏 MoE 前馈入口归一化（4K 参数）。',
-    }, 0.26);
+    }, 0.2);
     edges.push({ from: a1.id, to: n2.id, kind: 'data' });
 
     // MASSIVE 6.45B MoE Monolith (92x volume of GDN!)
@@ -216,7 +216,7 @@ function buildQwen35VerticalChain(): {
       outShape: '[B, S, 4096] (Top-10+1)',
       summary:
         '每层 512 路由专家（Top-10 激活）+ 1 共享专家，单层 6.45B 参数！按 V∝P 缩放后呈巨大方体，直观展示 MoE 占据全网 97%+ 权重。',
-    }, 0.34);
+    }, 0.24);
     edges.push({ from: n2.id, to: moe.id, kind: 'data' });
 
     const a2 = pushNode({
@@ -225,13 +225,13 @@ function buildQwen35VerticalChain(): {
       kind: 'add',
       paramsB: 0,
       paramsText: '0',
-      size: [0.24, 0.24, 0.24],
+      size: [0.22, 0.22, 0.22],
       color: '#CBD5E1',
       groupId: b.prefix,
       inShape: '2 × [B, S, 4096]',
       outShape: '[B, S, 4096]',
       summary: 'x ← x + MoE(RMSNorm(x))，输出向下流入下一层。',
-    }, 0.3);
+    }, 0.22);
     edges.push({ from: moe.id, to: a2.id, kind: 'data' });
     edges.push({ from: n2.id, to: a2.id, kind: 'residual', arcOutX: 2.85 });
 
@@ -241,7 +241,7 @@ function buildQwen35VerticalChain(): {
       badge: b.badge,
       color: mixColor,
       maxY: groupTopY,
-      minY: cursorY - 0.18,
+      minY: cursorY - 0.14,
     });
 
     prevId = a2.id;
@@ -252,18 +252,18 @@ function buildQwen35VerticalChain(): {
     id: 'repeat-14',
     title: '×14 相同 3:1 宏块 (L5–L60 · 共 56 层)',
     label: '×14 宏块',
-    subLabel: '368.2B (56层)',
+    subLabel: '368.2B',
     kind: 'repeat',
     paramsB: 368.2,
     paramsText: '368.2B (92.7%)',
     // Distinct folded multi-plate stack wider & taller than single MoE
-    size: [4.65, 1.75, 2.7],
+    size: [4.65, 1.55, 2.7],
     color: '#818CF8',
     inShape: '[B, S, 4096]',
     outShape: '[B, S, 4096]',
     summary:
       '上方展开的 4 层 3:1 宏块（Block 0–3）在深层主干中重复 15 遍，此处折叠展示其余 14 组（56 层，占整网 92.7% 参数）。',
-  }, 0.85);
+  }, 0.52);
   edges.push({ from: prevId, to: repeatNode.id, kind: 'data' });
 
   // 4. BOTTOM: Final RMSNorm -> LM Head -> Output (+ MTP Side Branch)
@@ -278,7 +278,7 @@ function buildQwen35VerticalChain(): {
     inShape: '[B, S, 4096]',
     outShape: 'hₜ: [B, S, 4096]',
     summary: '第 60 层末端归一化，输出 hₜ 同时送给下方 LM Head 与右侧 MTP 投机分支。',
-  }, 0.65);
+  }, 0.42);
   edges.push({ from: repeatNode.id, to: finalNorm.id, kind: 'data' });
 
   const lmHead = pushNode({
@@ -294,7 +294,7 @@ function buildQwen35VerticalChain(): {
     inShape: '[B, S, 4096]',
     outShape: '[B, S, 248320]',
     summary: '线性分类头 [4096 × 248320]（1.02B 参数，与顶部的 Embedding 等体积），同时被右侧 MTP 分支复用权重。',
-  }, 0.45);
+  }, 0.34);
   edges.push({ from: finalNorm.id, to: lmHead.id, kind: 'data' });
 
   const outNode = pushNode({
@@ -310,7 +310,7 @@ function buildQwen35VerticalChain(): {
     inShape: '[B, S, 248320]',
     outShape: '[B, S, 248320]',
     summary: '采样生成主干下一 Token xₜ₊₁。',
-  }, 0.45);
+  }, 0.34);
   edges.push({ from: lmHead.id, to: outNode.id, kind: 'data' });
 
   // MTP Branch cleanly to the right of LM Head, fed by Final Norm and looping dashed reuse arc back into LM Head
@@ -426,8 +426,8 @@ function createPillSprite(
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(mat);
-  // World size proportional to aspect ratio
-  const worldH = 0.52;
+  // Generous crisp world height so full-chain overview stays super legible
+  const worldH = 0.78;
   sprite.scale.set(worldH * (w / h), worldH, 1);
   sprite.renderOrder = 20;
 
@@ -512,11 +512,17 @@ export default function QwenChain3D({
       34,
       container.clientWidth / Math.max(container.clientHeight, 1),
       0.1,
-      200
+      240
     );
-    const fitDist = Math.max(span.y * 1.18, 22);
-    const DEFAULT_TARGET = new THREE.Vector3(-0.35, center.y, 0);
-    const DEFAULT_CAM = new THREE.Vector3(fitDist * 0.34, center.y + fitDist * 0.08, fitDist * 1.04);
+    // Exact trigonometric distance so 100% of the vertical chain fits cleanly with 10% top/bottom breathing room
+    const halfFovRad = THREE.MathUtils.degToRad(34 / 2);
+    const fitDist = (span.y * 1.12) / (2 * Math.tan(halfFovRad));
+    const DEFAULT_TARGET = new THREE.Vector3(0.25, center.y, 0);
+    const DEFAULT_CAM = new THREE.Vector3(
+      fitDist * 0.26,
+      center.y + fitDist * 0.05,
+      fitDist * 1.0
+    );
     camera.position.copy(DEFAULT_CAM);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -526,7 +532,7 @@ export default function QwenChain3D({
     controls.screenSpacePanning = true;
     controls.target.copy(DEFAULT_TARGET);
     controls.minDistance = 8;
-    controls.maxDistance = 58;
+    controls.maxDistance = 72;
 
     // Clean studio lights
     scene.add(new THREE.HemisphereLight(0xd8e2ff, 0x161420, 0.95));
