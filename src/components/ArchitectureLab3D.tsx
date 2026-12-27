@@ -7,6 +7,7 @@ import {
   RotateCcw,
   X,
   ArrowRight,
+  Scale,
 } from 'lucide-react';
 import { QWEN35_CHAIN_NODES, TENSOR_JOURNEY } from './three/QwenChain3D';
 
@@ -14,6 +15,7 @@ const QwenChain3D = lazy(() => import('./three/QwenChain3D'));
 
 export function ArchitectureLab3D() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [scaleByParams, setScaleByParams] = useState(false);
   const [traceMode, setTraceMode] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [resetSignal, setResetSignal] = useState(0);
@@ -33,7 +35,7 @@ export function ArchitectureLab3D() {
           <div>
             <div className="font-mono text-[11px] tracking-[0.16em] uppercase text-[#52C79A] mb-2 flex items-center gap-2">
               <Box className="w-3.5 h-3.5" />
-              <span>3D Architecture View · Volume ∝ Parameters</span>
+              <span>3D Architecture View</span>
             </div>
             <h2 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-[#F4F1EA]">
               Qwen3.5-397B-A17B 3D 纵链结构图
@@ -64,15 +66,30 @@ export function ArchitectureLab3D() {
           <div className="px-4 sm:px-5 py-3 border-b border-white/[0.06] bg-[#0B0D12] flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-[11px]">
               <span className="text-[#F4F1EA] font-medium">
-                ↓ 自顶向下纵链 · 3D 体积 ∝ 参数量 (V ∝ P)
+                ↓ 3:1 重复 × 15 次（共 60 层）
               </span>
               <span className="text-[#5E6570]">·</span>
               <span className="text-[#9399A2]">
-                左键旋转 · 右键上下平移 · 滚轮缩放
+                397B 总参 / 17B 激活 · 左键旋转 · 右键平移 · 滚轮缩放
               </span>
             </div>
 
             <div className="flex items-center gap-1.5">
+              {/* Optional V ∝ P & Param Labels Toggle (Default OFF for sleek balanced look) */}
+              <button
+                type="button"
+                onClick={() => setScaleByParams((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-mono text-[11px] border transition-all cursor-pointer ${
+                  scaleByParams
+                    ? 'bg-[#E38C5C]/20 border-[#E38C5C]/55 text-[#F4F1EA]'
+                    : 'bg-white/[0.03] border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA]'
+                }`}
+                title="按真实参数量比例缩放方块体积并标注参数量"
+              >
+                <Scale className="w-3 h-3" />
+                <span>参数比例</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setTraceMode((v) => !v)}
@@ -112,7 +129,7 @@ export function ArchitectureLab3D() {
           <div className="relative">
             <Suspense
               fallback={
-                <div className="h-[580px] sm:h-[660px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
+                <div className="h-[580px] sm:h-[640px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
                   正在加载 3D 纵链结构图...
                 </div>
               }
@@ -120,6 +137,7 @@ export function ArchitectureLab3D() {
               <QwenChain3D
                 selectedId={selectedId}
                 onSelect={setSelectedId}
+                scaleByParams={scaleByParams}
                 traceMode={traceMode}
                 isPlaying={isPlaying}
                 resetSignal={resetSignal}
@@ -170,7 +188,7 @@ export function ArchitectureLab3D() {
           {/* Slim Bottom Tensor Journey Bar */}
           <div className="px-4 sm:px-5 py-2.5 border-t border-white/[0.06] bg-[#090B0F] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
-              <span className="text-[#5E6570] mr-1">张量与参数比例</span>
+              <span className="text-[#5E6570] mr-1">张量旅程</span>
               {TENSOR_JOURNEY.map((stop, idx) => {
                 const active = selectedId === stop.nodeId;
                 return (
@@ -200,13 +218,13 @@ export function ArchitectureLab3D() {
 
             <div className="hidden xl:flex items-center gap-3 font-mono text-[10px] text-[#5E6570]">
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-[#52C79A]" /> GDN (0.07B)
+                <span className="w-2 h-2 rounded-xs bg-[#52C79A]" /> 3× GDN
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-[#7EA8E8]" /> Attn (0.11B)
+                <span className="w-2 h-2 rounded-xs bg-[#7EA8E8]" /> 1× Full Attn
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-[#E38C5C]" /> MoE (6.45B)
+                <span className="w-2 h-2 rounded-xs bg-[#E38C5C]" /> 512E MoE
               </span>
             </div>
           </div>

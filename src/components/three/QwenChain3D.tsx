@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 export interface ChainNodeInfo {
   id: string;
   title: string;
-  label?: string; // Rendered as zero-lag Hi-DPI WebGL Sprite glued to the 3D block
-  subLabel?: string;
-  kind: 'io' | 'embed' | 'norm' | 'gdn' | 'attn' | 'moe' | 'add' | 'repeat' | 'lm' | 'mtp';
-  paramsB: number; // Parameters in Billions (used directly for V ∝ P cube-root sizing!)
+  label?: string; // Clean short label (default mode)
+  paramSubLabel?: string; // Shown only when "参数比例" toggle is ON
+  kind: 'io' | 'embed' | 'norm' | 'gdn' | 'attn' | 'moe' | 'add' | 'lm' | 'mtp';
+  paramsB: number;
   paramsText: string;
   pos: [number, number, number];
   size: [number, number, number]; // [w(X), h(Y), d(Z)]
@@ -29,45 +29,63 @@ export interface ChainEdgeInfo {
 export interface ChainGroupInfo {
   id: string;
   title: string;
-  badge: string;
+  paramBadge: string;
   color: string;
   minY: number;
   maxY: number;
 }
 
-// =============================================================================
-// TRUE 3D VOLUME PROPORTIONALITY: V = w * h * d ∝ Params (edge ∝ P^(1/3))
-// Reference 1.0B block = [2.2, 0.56, 1.32]
-//   GDN (0.07B)      -> cbrt(0.07)=0.412 -> [0.91, 0.23, 0.54]  (1× volume)
-//   Full Attn (0.11B)-> cbrt(0.11)=0.479 -> [1.05, 0.27, 0.63]  (1.57× volume)
-//   MTP (0.55B)      -> cbrt(0.55)=0.819 -> [1.80, 0.46, 1.08]  (7.9× volume)
-//   Emb / LM (1.02B) -> cbrt(1.02)=1.007 -> [2.22, 0.56, 1.33]  (14.6× volume)
-//   MoE FFN (6.45B)  -> cbrt(6.45)=1.861 -> [4.09, 1.04, 2.46]  (92× volume!)
-// =============================================================================
+export interface OuterRepeatBracket {
+  title: string;
+  sub: string;
+  minY: number;
+  maxY: number;
+}
+
+// True 3D volume proportionality: V = w * h * d ∝ P (edge ∝ P^(1/3))
 function sizeFromParamsB(paramsB: number): [number, number, number] {
   const s = Math.cbrt(Math.max(paramsB, 0.001));
   return [
-    Number((2.2 * s).toFixed(2)),
-    Number((0.56 * s).toFixed(2)),
-    Number((1.32 * s).toFixed(2)),
+    Number((2.15 * s).toFixed(2)),
+    Number((0.54 * s).toFixed(2)),
+    Number((1.28 * s).toFixed(2)),
   ];
 }
 
-// Programmatically build the pure TOP-TO-BOTTOM vertical chain with zero overlap
-function buildQwen35VerticalChain(): {
+// Clean balanced architectural sizes (default sleek mode)
+const BALANCED_SIZE: Record<ChainNodeInfo['kind'], [number, number, number]> = {
+  io: [1.55, 0.24, 0.85],
+  embed: [2.05, 0.46, 1.05],
+  norm: [1.55, 0.08, 0.85],
+  gdn: [2.05, 0.48, 1.06],
+  attn: [2.15, 0.52, 1.1],
+  moe: [2.1, 0.48, 1.06],
+  add: [0.22, 0.22, 0.22],
+  lm: [2.05, 0.48, 1.06],
+  mtp: [1.45, 0.44, 0.92],
+};
+
+export function buildQwen35VerticalChain(scaleByParams: boolean): {
   nodes: ChainNodeInfo[];
   edges: ChainEdgeInfo[];
   groups: ChainGroupInfo[];
+  outerRepeat: OuterRepeatBracket;
 } {
   const nodes: ChainNodeInfo[] = [];
   const edges: ChainEdgeInfo[] = [];
   const groups: ChainGroupInfo[] = [];
 
-  let cursorY = 10.5; // Starts at TOP (+Y) and flows strictly DOWNWARD (-Y)
+  const getSize = (kind: ChainNodeInfo['kind'], paramsB: number): [number, number, number] => {
+    if (!scaleByParams) return BALANCED_SIZE[kind];
+    if (kind === 'io' || kind === 'add') return BALANCED_SIZE[kind];
+    if (kind === 'norm') return [0.9, 0.06, 0.52];
+    return sizeFromParamsB(paramsB);
+  };
 
+  let cursorY = 9.0;
   const pushNode = (
     spec: Omit<ChainNodeInfo, 'pos'>,
-    gapBefore = 0.42
+    gapBefore = 0.34
   ): ChainNodeInfo => {
     const h = spec.size[1];
     if (nodes.length > 0) {
@@ -89,47 +107,49 @@ function buildQwen35VerticalChain(): {
     id: 'input',
     title: '输入 Token IDs',
     label: '输入',
-    subLabel: '[B, S]',
+    paramSubLabel: '[B, S]',
     kind: 'io',
     paramsB: 0,
     paramsText: '0',
-    size: [1.5, 0.24, 0.85],
+    size: getSize('io', 0),
     color: '#7DD3FC',
     inShape: '[B, S]',
     outShape: '[B, S]',
-    summary: '离散输入序列（248,320 大词表提升中文与代码压缩率，直接缩短有效长度 S）。',
+    summary: '离散输入序列（248,320 大词表提升中文与代码压缩率，有效缩短上下文长度 S）。',
   }, 0);
 
   const embNode = pushNode({
     id: 'embed',
     title: 'Token Embedding',
     label: 'emb',
-    subLabel: '1.02B',
+    paramSubLabel: '1.02B',
     kind: 'embed',
     paramsB: 1.02,
     paramsText: '1.02B',
-    size: sizeFromParamsB(1.02),
+    size: getSize('embed', 1.02),
     color: '#E879A9',
     inShape: '[B, S]',
     outShape: '[B, S, 4096]',
-    summary: '词嵌入矩阵 [248320 × 4096]（1.02B 参数，3D 体积按 P^(1/3) 真实缩放）。',
+    summary: '词嵌入矩阵 [248320 × 4096]（1.02B 参数），将输入映射到 4,096 维主干残差流。',
   }, 0.34);
   edges.push({ from: inputNode.id, to: embNode.id, kind: 'data' });
 
   let prevId = embNode.id;
 
-  // 2. 4 REAL VERTICAL LAYERS: L1 GDN -> L2 GDN -> L3 GDN -> L4 Full Attn (3:1 Macro-Block!)
+  // 2. REPEATING 3:1 UNIT (×15 = 60 Layers): L1 GDN -> L2 GDN -> L3 GDN -> L4 Full Attn
+  const outerTopY = cursorY - 0.32;
   const blockDefs = [
-    { prefix: 'b0', layer: 'L1', isAttn: false, title: 'Block 0 · GDN', badge: 'L1 · 6.52B' },
-    { prefix: 'b1', layer: 'L2', isAttn: false, title: 'Block 1 · GDN', badge: 'L2 · 6.52B' },
-    { prefix: 'b2', layer: 'L3', isAttn: false, title: 'Block 2 · GDN', badge: 'L3 · 6.52B' },
-    { prefix: 'b3', layer: 'L4', isAttn: true, title: 'Block 3 · Full Attn', badge: 'L4 · 6.56B' },
+    { prefix: 'b0', layer: 'L1', isAttn: false, title: 'L1 · GDN', paramBadge: '6.52B' },
+    { prefix: 'b1', layer: 'L2', isAttn: false, title: 'L2 · GDN', paramBadge: '6.52B' },
+    { prefix: 'b2', layer: 'L3', isAttn: false, title: 'L3 · GDN', paramBadge: '6.52B' },
+    { prefix: 'b3', layer: 'L4', isAttn: true, title: 'L4 · Full Attn', paramBadge: '6.56B' },
   ];
 
   blockDefs.forEach((b) => {
-    const groupTopY = cursorY - 0.34;
+    const groupTopY = cursorY - 0.38;
     const mixParamsB = b.isAttn ? 0.11 : 0.07;
     const mixColor = b.isAttn ? '#7EA8E8' : '#52C79A';
+    const mixKind = b.isAttn ? 'attn' : 'gdn';
 
     const n1 = pushNode({
       id: `${b.prefix}-n1`,
@@ -137,13 +157,13 @@ function buildQwen35VerticalChain(): {
       kind: 'norm',
       paramsB: 0.000004,
       paramsText: '4K',
-      size: [0.85, 0.06, 0.5],
+      size: getSize('norm', 0.000004),
       color: '#5EEAD4',
       groupId: b.prefix,
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096]',
-      summary: '零中心归一化，抑制深层混合架构与 RL 阶段权重漂移（仅 4K 参数，呈极薄切片）。',
-    }, 0.46);
+      summary: '零中心归一化，抑制深层混合架构与 RL 阶段权重漂移。',
+    }, 0.5);
     edges.push({ from: prevId, to: n1.id, kind: 'data' });
 
     const mix = pushNode({
@@ -152,11 +172,11 @@ function buildQwen35VerticalChain(): {
         ? `${b.layer} · Gated Full Attention (16:1 GQA)`
         : `${b.layer} · Gated DeltaNet (线性注意力)`,
       label: b.isAttn ? 'attn' : 'gdn',
-      subLabel: b.isAttn ? '0.11B' : '0.07B',
-      kind: b.isAttn ? 'attn' : 'gdn',
+      paramSubLabel: b.isAttn ? '0.11B' : '0.07B',
+      kind: mixKind,
       paramsB: mixParamsB,
       paramsText: b.isAttn ? '0.11B' : '0.07B',
-      size: sizeFromParamsB(mixParamsB),
+      size: getSize(mixKind, mixParamsB),
       color: mixColor,
       groupId: b.prefix,
       inShape: '[B, S, 4096]',
@@ -164,9 +184,9 @@ function buildQwen35VerticalChain(): {
         ? '[B, S, 4096] · KV[B,2,S,256]'
         : '[B, S, 4096] · Sₜ[B,64,128²]',
       summary: b.isAttn
-        ? '每 4 层 1 层（全网 15 层）：32Q:2KV 极致 16:1 GQA + Sigmoid 输出门控。注意其 0.11B 体积约为 GDN 的 1.57 倍，但远小于下方 MoE！'
-        : '每 4 层占 3 层（全网 45 层）：O(1) 恒定递归状态 [B, 64, 128, 128]。仅 0.07B 参数，体积仅为配对 MoE 的 1/92！',
-    }, 0.22);
+        ? '每 4 层占 1 层（全网共 15 层）：32Q:2KV 极致 16:1 GQA + Sigmoid 输出门控消除 Attention Sink。'
+        : '每 4 层占 3 层（全网共 45 层）：维护 O(1) 恒定大小递归状态 [B, 64, 128, 128]，不随上下文长度膨胀。',
+    }, 0.24);
     edges.push({ from: n1.id, to: mix.id, kind: 'data' });
 
     const a1 = pushNode({
@@ -175,15 +195,20 @@ function buildQwen35VerticalChain(): {
       kind: 'add',
       paramsB: 0,
       paramsText: '0',
-      size: [0.22, 0.22, 0.22],
+      size: getSize('add', 0),
       color: '#CBD5E1',
       groupId: b.prefix,
       inShape: '2 × [B, S, 4096]',
       outShape: '[B, S, 4096]',
       summary: 'x ← x + Mixer(RMSNorm(x)) 残差汇合点。',
-    }, 0.2);
+    }, 0.22);
     edges.push({ from: mix.id, to: a1.id, kind: 'data' });
-    edges.push({ from: n1.id, to: a1.id, kind: 'residual', arcOutX: 1.55 });
+    edges.push({
+      from: n1.id,
+      to: a1.id,
+      kind: 'residual',
+      arcOutX: scaleByParams ? 1.55 : 1.85,
+    });
 
     const n2 = pushNode({
       id: `${b.prefix}-n2`,
@@ -191,31 +216,30 @@ function buildQwen35VerticalChain(): {
       kind: 'norm',
       paramsB: 0.000004,
       paramsText: '4K',
-      size: [0.85, 0.06, 0.5],
+      size: getSize('norm', 0.000004),
       color: '#5EEAD4',
       groupId: b.prefix,
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096]',
-      summary: '稀疏 MoE 前馈入口归一化（4K 参数）。',
-    }, 0.2);
+      summary: '稀疏 MoE 前馈入口归一化。',
+    }, 0.22);
     edges.push({ from: a1.id, to: n2.id, kind: 'data' });
 
-    // MASSIVE 6.45B MoE Monolith (92x volume of GDN!)
     const moe = pushNode({
       id: `${b.prefix}-moe`,
       title: `${b.layer} · 512 专家细粒度 MoE FFN`,
       label: 'moe',
-      subLabel: '6.45B',
+      paramSubLabel: '6.45B',
       kind: 'moe',
       paramsB: 6.45,
       paramsText: '6.45B (0.14B active)',
-      size: sizeFromParamsB(6.45),
+      size: getSize('moe', 6.45),
       color: '#E38C5C',
       groupId: b.prefix,
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096] (Top-10+1)',
       summary:
-        '每层 512 路由专家（Top-10 激活）+ 1 共享专家，单层 6.45B 参数！按 V∝P 缩放后呈巨大方体，直观展示 MoE 占据全网 97%+ 权重。',
+        '每层 512 路由专家（Top-10 激活）+ 1 共享专家，单层 6.45B 总参而仅激活 0.14B；开启「参数比例」可直观看出 MoE 占据全网 97%+ 权重。',
     }, 0.24);
     edges.push({ from: n2.id, to: moe.id, kind: 'data' });
 
@@ -225,20 +249,25 @@ function buildQwen35VerticalChain(): {
       kind: 'add',
       paramsB: 0,
       paramsText: '0',
-      size: [0.22, 0.22, 0.22],
+      size: getSize('add', 0),
       color: '#CBD5E1',
       groupId: b.prefix,
       inShape: '2 × [B, S, 4096]',
       outShape: '[B, S, 4096]',
       summary: 'x ← x + MoE(RMSNorm(x))，输出向下流入下一层。',
-    }, 0.22);
+    }, 0.24);
     edges.push({ from: moe.id, to: a2.id, kind: 'data' });
-    edges.push({ from: n2.id, to: a2.id, kind: 'residual', arcOutX: 2.85 });
+    edges.push({
+      from: n2.id,
+      to: a2.id,
+      kind: 'residual',
+      arcOutX: scaleByParams ? 2.85 : 1.95,
+    });
 
     groups.push({
       id: b.prefix,
       title: b.title,
-      badge: b.badge,
+      paramBadge: b.paramBadge,
       color: mixColor,
       maxY: groupTopY,
       minY: cursorY - 0.14,
@@ -247,53 +276,41 @@ function buildQwen35VerticalChain(): {
     prevId = a2.id;
   });
 
-  // 3. FOLDED ×14 REPEATING MACRO-BLOCKS (56 Layers, 368.2B = 92.7% of model)
-  const repeatNode = pushNode({
-    id: 'repeat-14',
-    title: '×14 相同 3:1 宏块 (L5–L60 · 共 56 层)',
-    label: '×14 宏块',
-    subLabel: '368.2B',
-    kind: 'repeat',
-    paramsB: 368.2,
-    paramsText: '368.2B (92.7%)',
-    // Distinct folded multi-plate stack wider & taller than single MoE
-    size: [4.65, 1.55, 2.7],
-    color: '#818CF8',
-    inShape: '[B, S, 4096]',
-    outShape: '[B, S, 4096]',
-    summary:
-      '上方展开的 4 层 3:1 宏块（Block 0–3）在深层主干中重复 15 遍，此处折叠展示其余 14 组（56 层，占整网 92.7% 参数）。',
-  }, 0.52);
-  edges.push({ from: prevId, to: repeatNode.id, kind: 'data' });
+  const outerRepeat: OuterRepeatBracket = {
+    title: '3:1 重复 × 15 次',
+    sub: '共 60 层 (45 GDN + 15 Attn)',
+    maxY: outerTopY,
+    minY: cursorY - 0.24,
+  };
 
-  // 4. BOTTOM: Final RMSNorm -> LM Head -> Output (+ MTP Side Branch)
+  // 3. BOTTOM: Final RMSNorm -> LM Head -> Output (+ MTP Side Branch)
   const finalNorm = pushNode({
     id: 'final-norm',
     title: 'Final Zero-Centered RMSNorm',
     kind: 'norm',
     paramsB: 0.000004,
     paramsText: '4K',
-    size: [1.1, 0.06, 0.65],
+    size: getSize('norm', 0.000004),
     color: '#5EEAD4',
     inShape: '[B, S, 4096]',
     outShape: 'hₜ: [B, S, 4096]',
     summary: '第 60 层末端归一化，输出 hₜ 同时送给下方 LM Head 与右侧 MTP 投机分支。',
-  }, 0.42);
-  edges.push({ from: repeatNode.id, to: finalNorm.id, kind: 'data' });
+  }, 0.56);
+  edges.push({ from: prevId, to: finalNorm.id, kind: 'data' });
 
   const lmHead = pushNode({
     id: 'lm-head',
     title: 'LM Head (Vocab Classifier)',
     label: 'LM Head',
-    subLabel: '1.02B',
+    paramSubLabel: '1.02B',
     kind: 'lm',
     paramsB: 1.02,
     paramsText: '1.02B',
-    size: sizeFromParamsB(1.02),
+    size: getSize('lm', 1.02),
     color: '#E8B866',
     inShape: '[B, S, 4096]',
     outShape: '[B, S, 248320]',
-    summary: '线性分类头 [4096 × 248320]（1.02B 参数，与顶部的 Embedding 等体积），同时被右侧 MTP 分支复用权重。',
+    summary: '线性分类头 [4096 × 248320]（1.02B 参数），同时被右侧 MTP 分支复用权重。',
   }, 0.34);
   edges.push({ from: finalNorm.id, to: lmHead.id, kind: 'data' });
 
@@ -301,11 +318,11 @@ function buildQwen35VerticalChain(): {
     id: 'output',
     title: '输出 Logits (xₜ₊₁)',
     label: '输出',
-    subLabel: '[B, S, 248320]',
+    paramSubLabel: '[B, S, 248320]',
     kind: 'io',
     paramsB: 0,
     paramsText: '0',
-    size: [1.5, 0.24, 0.85],
+    size: getSize('io', 0),
     color: '#7DD3FC',
     inShape: '[B, S, 248320]',
     outShape: '[B, S, 248320]',
@@ -313,17 +330,17 @@ function buildQwen35VerticalChain(): {
   }, 0.34);
   edges.push({ from: lmHead.id, to: outNode.id, kind: 'data' });
 
-  // MTP Branch cleanly to the right of LM Head, fed by Final Norm and looping dashed reuse arc back into LM Head
-  const mtpSize = sizeFromParamsB(0.55);
+  // MTP Branch cleanly on the right of LM Head
+  const mtpSize = getSize('mtp', 0.55);
   const mtpNode: ChainNodeInfo = {
     id: 'mtp',
     title: 'MTP 投机解码分支 (复用 LM Head)',
     label: 'mtp',
-    subLabel: '~0.55B',
+    paramSubLabel: '~0.55B',
     kind: 'mtp',
     paramsB: 0.55,
     paramsText: '~0.55B',
-    pos: [3.35, lmHead.pos[1], 0],
+    pos: [scaleByParams ? 3.25 : 2.9, lmHead.pos[1], 0],
     size: mtpSize,
     color: '#D97757',
     inShape: 'Concat[hₜ, Emb(xₜ₊₁)] [B,1,8192]',
@@ -334,36 +351,33 @@ function buildQwen35VerticalChain(): {
   edges.push({ from: finalNorm.id, to: mtpNode.id, kind: 'data' });
   edges.push({ from: mtpNode.id, to: lmHead.id, kind: 'reuse' });
 
-  return { nodes, edges, groups };
+  return { nodes, edges, groups, outerRepeat };
 }
 
-const BUILT = buildQwen35VerticalChain();
-export const QWEN35_CHAIN_NODES = BUILT.nodes;
-export const QWEN35_CHAIN_EDGES = BUILT.edges;
-export const QWEN35_CHAIN_GROUPS = BUILT.groups;
+// Default export list for Inspector lookup
+export const QWEN35_CHAIN_NODES = buildQwen35VerticalChain(false).nodes;
 
 export const TENSOR_JOURNEY = [
   { nodeId: 'input', label: 'B×S', color: '#7DD3FC' },
-  { nodeId: 'embed', label: 'emb · 1.02B', color: '#E879A9' },
-  { nodeId: 'b0-mix', label: 'gdn · 0.07B', color: '#52C79A' },
-  { nodeId: 'b0-moe', label: 'moe · 6.45B', color: '#E38C5C' },
-  { nodeId: 'b3-mix', label: 'attn · 0.11B', color: '#7EA8E8' },
-  { nodeId: 'repeat-14', label: '×14 · 368B', color: '#818CF8' },
-  { nodeId: 'lm-head', label: 'LM · 1.02B', color: '#E8B866' },
-  { nodeId: 'mtp', label: 'mtp · 0.55B', color: '#D97757' },
+  { nodeId: 'embed', label: 'B×S×4096', color: '#E879A9' },
+  { nodeId: 'b0-mix', label: '3× GDN Sₜ[64×128²]', color: '#52C79A' },
+  { nodeId: 'b0-moe', label: 'MoE 512E→4096', color: '#E38C5C' },
+  { nodeId: 'b3-mix', label: '1× Attn KV[2×S×256]', color: '#7EA8E8' },
+  { nodeId: 'lm-head', label: 'B×S×248320', color: '#E8B866' },
+  { nodeId: 'mtp', label: 'MTP 8192→4096', color: '#D97757' },
 ];
 
 // =============================================================================
-// ZERO-LAG HI-DPI WEBGL SPRITE LABEL FACTORY
-// Rendered directly inside the Three.js scene graph -> 0.000ms drag latency!
+// ZERO-LAG 4× HI-DPI WEBGL SPRITE FACTORY
 // =============================================================================
 function createPillSprite(
   mainText: string,
   subText: string | undefined,
   accentHex: string,
-  highlighted: boolean
+  highlighted: boolean,
+  worldH = 0.72
 ): { sprite: THREE.Sprite; tex: THREE.CanvasTexture; mat: THREE.SpriteMaterial } {
-  const scale = 4; // 4× Retina crispness
+  const scale = 4;
   const fontMain = `600 ${13 * scale}px "JetBrains Mono", "Inter", sans-serif`;
   const fontSub = `500 ${11 * scale}px "JetBrains Mono", monospace`;
 
@@ -384,29 +398,25 @@ function createPillSprite(
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  // Rounded frosted pill backdrop
   const r = 7 * scale;
   ctx.beginPath();
   ctx.roundRect(scale, scale, w - 2 * scale, h - 2 * scale, r);
   ctx.fillStyle = highlighted ? 'rgba(18, 23, 34, 0.96)' : 'rgba(10, 12, 18, 0.88)';
   ctx.fill();
   ctx.lineWidth = (highlighted ? 1.8 : 1.1) * scale;
-  ctx.strokeStyle = highlighted ? 'rgba(244, 241, 234, 0.72)' : `${accentHex}75`;
+  ctx.strokeStyle = highlighted ? 'rgba(244, 241, 234, 0.74)' : `${accentHex}75`;
   ctx.stroke();
 
-  // Accent dot
   ctx.beginPath();
   ctx.arc(padX + 2.5 * scale, h / 2, 3 * scale, 0, Math.PI * 2);
   ctx.fillStyle = accentHex;
   ctx.fill();
 
-  // Main label text
   ctx.textBaseline = 'middle';
   ctx.font = fontMain;
   ctx.fillStyle = '#F4F1EA';
   ctx.fillText(mainText, padX + dotW, h / 2 + 0.5 * scale);
 
-  // Sub label text (param count / shape)
   if (subText) {
     ctx.font = fontSub;
     ctx.fillStyle = highlighted ? accentHex : '#94A3B8';
@@ -426,8 +436,6 @@ function createPillSprite(
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(mat);
-  // Generous crisp world height so full-chain overview stays super legible
-  const worldH = 0.78;
   sprite.scale.set(worldH * (w / h), worldH, 1);
   sprite.renderOrder = 20;
 
@@ -437,6 +445,7 @@ function createPillSprite(
 interface QwenChain3DProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  scaleByParams: boolean;
   traceMode: boolean;
   isPlaying: boolean;
   resetSignal: number;
@@ -445,6 +454,7 @@ interface QwenChain3DProps {
 export default function QwenChain3D({
   selectedId,
   onSelect,
+  scaleByParams,
   traceMode,
   isPlaying,
   resetSignal,
@@ -452,6 +462,11 @@ export default function QwenChain3D({
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [webglError, setWebglError] = useState(false);
+
+  const chainData = useMemo(
+    () => buildQwen35VerticalChain(scaleByParams),
+    [scaleByParams]
+  );
 
   const stateRef = useRef({
     selectedId,
@@ -496,10 +511,10 @@ export default function QwenChain3D({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    const { nodes, edges, groups, outerRepeat } = chainData;
 
-    // Compute exact vertical bounds of our top-to-bottom chain
     const bounds = new THREE.Box3();
-    QWEN35_CHAIN_NODES.forEach((n) => {
+    nodes.forEach((n) => {
       const p = new THREE.Vector3(...n.pos);
       const half = new THREE.Vector3(n.size[0] / 2, n.size[1] / 2, n.size[2] / 2);
       bounds.expandByPoint(p.clone().add(half));
@@ -514,13 +529,12 @@ export default function QwenChain3D({
       0.1,
       240
     );
-    // Exact trigonometric distance so 100% of the vertical chain fits cleanly with 10% top/bottom breathing room
     const halfFovRad = THREE.MathUtils.degToRad(34 / 2);
     const fitDist = (span.y * 1.12) / (2 * Math.tan(halfFovRad));
-    const DEFAULT_TARGET = new THREE.Vector3(0.25, center.y, 0);
+    const DEFAULT_TARGET = new THREE.Vector3(0.45, center.y, 0);
     const DEFAULT_CAM = new THREE.Vector3(
-      fitDist * 0.26,
-      center.y + fitDist * 0.05,
+      fitDist * 0.24,
+      center.y + fitDist * 0.04,
       fitDist * 1.0
     );
     camera.position.copy(DEFAULT_CAM);
@@ -528,46 +542,81 @@ export default function QwenChain3D({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.enablePan = true; // Allow panning smoothly up & down the tall vertical chain!
+    controls.enablePan = true;
     controls.screenSpacePanning = true;
     controls.target.copy(DEFAULT_TARGET);
-    controls.minDistance = 8;
-    controls.maxDistance = 72;
+    controls.minDistance = 7;
+    controls.maxDistance = 68;
 
-    // Clean studio lights
     scene.add(new THREE.HemisphereLight(0xd8e2ff, 0x161420, 0.95));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
     keyLight.position.set(10, 18, 18);
     scene.add(keyLight);
-    const rimLight = new THREE.PointLight(0xd97757, 1.4, 55);
+    const rimLight = new THREE.PointLight(0xd97757, 1.35, 55);
     rimLight.position.set(-14, center.y, 10);
     scene.add(rimLight);
 
-    // Subtle back engineering grid plane
+    // Subtle back grid
     const gridSize = Math.ceil(span.y + 8);
-    const backGrid = new THREE.GridHelper(gridSize, 26, 0x1b2230, 0x11151d);
+    const backGrid = new THREE.GridHelper(gridSize, 24, 0x1b2230, 0x11151d);
     backGrid.rotation.x = Math.PI / 2;
-    backGrid.position.set(0, center.y, -2.5);
+    backGrid.position.set(0, center.y, -2.2);
     const gMats = Array.isArray(backGrid.material) ? backGrid.material : [backGrid.material];
     gMats.forEach((m) => {
       m.transparent = true;
-      m.opacity = 0.28;
+      m.opacity = 0.26;
     });
     scene.add(backGrid);
 
     const disposableTextures: THREE.Texture[] = [];
 
     // =========================================================================
-    // 1. SUBTLE GROUP BRACKETS AROUND BLOCK 0..3 (WITH ZERO-LAG SPRITE HEADERS)
+    // 1. OUTER "3:1 重复 × 15 次（共 60 层）" BRACKET + PER-LAYER FRAMES
     // =========================================================================
-    QWEN35_CHAIN_GROUPS.forEach((g) => {
+    const frameMinX = scaleByParams ? -2.35 : -1.55;
+    const frameMaxX = scaleByParams ? 3.1 : 2.35;
+
+    // Clean textbook-style outer repeat bracket on the RIGHT side: "3:1 重复 × 15 次"
+    {
+      const bx = frameMaxX + 0.55;
+      const hook = 0.32;
+      const bracketPts = [
+        new THREE.Vector3(bx - hook, outerRepeat.maxY, 0),
+        new THREE.Vector3(bx, outerRepeat.maxY, 0),
+        new THREE.Vector3(bx, outerRepeat.minY, 0),
+        new THREE.Vector3(bx - hook, outerRepeat.minY, 0),
+      ];
+      scene.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(bracketPts),
+          new THREE.LineBasicMaterial({
+            color: 0x52c79a,
+            transparent: true,
+            opacity: 0.72,
+          })
+        )
+      );
+
+      const midY = (outerRepeat.maxY + outerRepeat.minY) / 2;
+      const { sprite, tex } = createPillSprite(
+        outerRepeat.title,
+        outerRepeat.sub,
+        '#52C79A',
+        true,
+        0.78
+      );
+      disposableTextures.push(tex);
+      sprite.position.set(bx + sprite.scale.x / 2 + 0.3, midY, 0);
+      scene.add(sprite);
+    }
+
+    // Subtle per-layer frames for L1..L4
+    groups.forEach((g) => {
       const col = new THREE.Color(g.color);
-      const minX = -2.45;
-      const maxX = 3.15;
-      const z = -1.45;
+      const z = -1.25;
 
       const plane = new THREE.Mesh(
-        new THREE.PlaneGeometry(maxX - minX, g.maxY - g.minY),
+        new THREE.PlaneGeometry(frameMaxX - frameMinX, g.maxY - g.minY),
         new THREE.MeshBasicMaterial({
           color: col,
           transparent: true,
@@ -575,15 +624,15 @@ export default function QwenChain3D({
           depthWrite: false,
         })
       );
-      plane.position.set((minX + maxX) / 2, (g.minY + g.maxY) / 2, z - 0.02);
+      plane.position.set((frameMinX + frameMaxX) / 2, (g.minY + g.maxY) / 2, z - 0.02);
       scene.add(plane);
 
       const outlinePts = [
-        new THREE.Vector3(minX, g.maxY, z),
-        new THREE.Vector3(maxX, g.maxY, z),
-        new THREE.Vector3(maxX, g.minY, z),
-        new THREE.Vector3(minX, g.minY, z),
-        new THREE.Vector3(minX, g.maxY, z),
+        new THREE.Vector3(frameMinX, g.maxY, z),
+        new THREE.Vector3(frameMaxX, g.maxY, z),
+        new THREE.Vector3(frameMaxX, g.minY, z),
+        new THREE.Vector3(frameMinX, g.minY, z),
+        new THREE.Vector3(frameMinX, g.maxY, z),
       ];
       scene.add(
         new THREE.Line(
@@ -596,15 +645,21 @@ export default function QwenChain3D({
         )
       );
 
-      // Block header Sprite glued cleanly to the top-right corner of the frame
-      const { sprite, tex } = createPillSprite(g.title, g.badge, g.color, false);
+      // Subtle layer badge on the right edge inside outer bracket
+      const { sprite, tex } = createPillSprite(
+        g.title,
+        scaleByParams ? g.paramBadge : undefined,
+        g.color,
+        false,
+        0.58
+      );
       disposableTextures.push(tex);
-      sprite.position.set(maxX + sprite.scale.x / 2 + 0.35, g.maxY - 0.25, 0);
+      sprite.position.set(frameMaxX - sprite.scale.x / 2 - 0.14, g.maxY - 0.32, -0.6);
       scene.add(sprite);
     });
 
     // =========================================================================
-    // 2. PARAMETER-PROPORTIONAL 3D BLOCKS (V ∝ P) + ZERO-LAG SPRITE LABELS
+    // 2. 3D BLOCKS + ZERO-LAG WEBGL SPRITE LABELS
     // =========================================================================
     interface NodeVis {
       info: ChainNodeInfo;
@@ -616,18 +671,17 @@ export default function QwenChain3D({
     }
 
     const nodeMap = new Map<string, ChainNodeInfo>();
-    QWEN35_CHAIN_NODES.forEach((n) => nodeMap.set(n.id, n));
+    nodes.forEach((n) => nodeMap.set(n.id, n));
 
     const pickables: THREE.Object3D[] = [];
     const nodeVisMap = new Map<string, NodeVis>();
 
-    QWEN35_CHAIN_NODES.forEach((info) => {
+    nodes.forEach((info) => {
       const grp = new THREE.Group();
       grp.position.set(...info.pos);
       const [w, h, d] = info.size;
       const col = new THREE.Color(info.color);
 
-      // Invisible hit-box for easy click selection
       const hit = new THREE.Mesh(
         new THREE.BoxGeometry(Math.max(w, 0.7) + 0.16, Math.max(h, 0.32) + 0.14, Math.max(d, 0.6) + 0.16),
         new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
@@ -658,29 +712,13 @@ export default function QwenChain3D({
       });
 
       if (info.kind === 'add') {
-        grp.add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 14), fillMat));
-      } else if (info.kind === 'repeat') {
-        // Horizontal stacked plates inside the vertical chain representing ×14 repeated macro-blocks
-        const plateCount = 6;
-        for (let p = 0; p < plateCount; p++) {
-          const offsetY = h / 2 - (p / (plateCount - 1)) * h;
-          const plate = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), fillMat);
-          plate.position.y = offsetY;
-          grp.add(plate);
-        }
-        grp.add(
-          new THREE.LineSegments(
-            new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.08, h + 0.14, d + 0.08)),
-            edgeMat
-          )
-        );
+        grp.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 14), fillMat));
       } else {
         const geom = new THREE.BoxGeometry(w, h, d);
         grp.add(new THREE.Mesh(geom, fillMat));
         grp.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom), edgeMat));
       }
 
-      // Selection halo
       const haloMat = new THREE.LineBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -693,33 +731,32 @@ export default function QwenChain3D({
         )
       );
 
-      // Attach Zero-Lag Hi-DPI WebGL Sprite Label directly inside this node's 3D Group!
+      // Zero-lag WebGL Sprite welded directly into this node's Group!
       let spriteNormal: THREE.Sprite | undefined;
       let spriteHighlight: THREE.Sprite | undefined;
       if (info.label) {
-        const norm = createPillSprite(info.label, info.subLabel, info.color, false);
-        const hi = createPillSprite(info.label, info.subLabel, info.color, true);
+        const showSub = scaleByParams ? info.paramSubLabel : undefined;
+        const norm = createPillSprite(info.label, showSub, info.color, false, 0.68);
+        const hi = createPillSprite(info.label, showSub, info.color, true, 0.68);
         disposableTextures.push(norm.tex, hi.tex);
 
         const isMtp = info.kind === 'mtp';
         const labelX = isMtp
           ? w / 2 + norm.sprite.scale.x / 2 + 0.35
-          : -(w / 2 + norm.sprite.scale.x / 2 + 0.45);
+          : -(w / 2 + norm.sprite.scale.x / 2 + 0.42);
 
         norm.sprite.position.set(labelX, 0, 0);
         hi.sprite.position.set(labelX, 0, 0);
         hi.sprite.visible = false;
 
-        // Make sprites clickable too!
         norm.sprite.userData = { nodeId: info.id };
         hi.sprite.userData = { nodeId: info.id };
         pickables.push(norm.sprite, hi.sprite);
 
         grp.add(norm.sprite, hi.sprite);
 
-        // Delicate leader line welding the label to the block edge
         const tickStart = isMtp ? w / 2 : -w / 2;
-        const tickEnd = isMtp ? tickStart + 0.32 : tickStart - 0.4;
+        const tickEnd = isMtp ? tickStart + 0.3 : tickStart - 0.38;
         grp.add(
           new THREE.Line(
             new THREE.BufferGeometry().setFromPoints([
@@ -763,11 +800,11 @@ export default function QwenChain3D({
     }
 
     const edgeVisList: EdgeVis[] = [];
-    const coneGeom = new THREE.ConeGeometry(0.08, 0.22, 10);
-    const dotGeom = new THREE.SphereGeometry(0.055, 8, 8);
+    const coneGeom = new THREE.ConeGeometry(0.075, 0.2, 10);
+    const dotGeom = new THREE.SphereGeometry(0.05, 8, 8);
     const upVec = new THREE.Vector3(0, 1, 0);
 
-    QWEN35_CHAIN_EDGES.forEach((edge, idx) => {
+    edges.forEach((edge, idx) => {
       const src = nodeMap.get(edge.from);
       const tgt = nodeMap.get(edge.to);
       if (!src || !tgt) return;
@@ -777,10 +814,9 @@ export default function QwenChain3D({
       let curve: THREE.Curve<THREE.Vector3>;
 
       if (edge.kind === 'residual') {
-        // Silky semicircular residual arc looping cleanly out to the RIGHT (+X)
         const start = new THREE.Vector3(pA.x + src.size[0] / 2, pA.y, pA.z);
         const end = new THREE.Vector3(pB.x + tgt.size[0] / 2, pB.y, pB.z);
-        const outX = edge.arcOutX ?? 2.2;
+        const outX = edge.arcOutX ?? 1.95;
         curve = new THREE.CubicBezierCurve3(
           start,
           new THREE.Vector3(outX, start.y, start.z),
@@ -788,12 +824,10 @@ export default function QwenChain3D({
           end
         );
       } else if (edge.kind === 'reuse') {
-        // Dashed golden weight-reuse line from MTP -> Shared LM Head
         const start = new THREE.Vector3(pA.x - src.size[0] / 2, pA.y, pA.z);
         const end = new THREE.Vector3(pB.x + tgt.size[0] / 2, pB.y, pB.z);
         curve = new THREE.LineCurve3(start, end);
       } else if (Math.abs(pA.x - pB.x) > 0.5) {
-        // Branch from Final Norm -> right-side MTP
         const start = new THREE.Vector3(pA.x + src.size[0] / 2, pA.y, pA.z);
         const end = new THREE.Vector3(pB.x, pB.y + tgt.size[1] / 2, pB.z);
         curve = new THREE.QuadraticBezierCurve3(
@@ -802,7 +836,6 @@ export default function QwenChain3D({
           end
         );
       } else {
-        // Pure straight Top-to-Bottom main vertical chain
         const start = new THREE.Vector3(pA.x, pA.y - src.size[1] / 2, pA.z);
         const end = new THREE.Vector3(pB.x, pB.y + tgt.size[1] / 2, pB.z);
         curve = new THREE.LineCurve3(start, end);
@@ -823,8 +856,8 @@ export default function QwenChain3D({
       if (edge.kind === 'reuse') {
         lineMat = new THREE.LineDashedMaterial({
           color: hex,
-          dashSize: 0.18,
-          gapSize: 0.12,
+          dashSize: 0.16,
+          gapSize: 0.11,
           transparent: true,
           opacity: 0.88,
         });
@@ -840,7 +873,6 @@ export default function QwenChain3D({
       }
       scene.add(lineObj);
 
-      // Crisp 3D downward / directional Cone Arrowhead
       const endPt = pts[pts.length - 1];
       const tangent = curve.getTangent(0.985).normalize();
       const coneMat = new THREE.MeshBasicMaterial({
@@ -849,7 +881,7 @@ export default function QwenChain3D({
         opacity: 0.88,
       });
       const cone = new THREE.Mesh(coneGeom, coneMat);
-      cone.position.copy(endPt).addScaledVector(tangent, -0.1);
+      cone.position.copy(endPt).addScaledVector(tangent, -0.09);
       cone.quaternion.setFromUnitVectors(upVec, tangent);
       scene.add(cone);
 
@@ -918,7 +950,7 @@ export default function QwenChain3D({
     resizeObserver.observe(container);
 
     // =========================================================================
-    // 5. 60FPS RENDER LOOP (ZERO-LAG WEBGL SPRITES!)
+    // 5. 60FPS RENDER LOOP
     // =========================================================================
     const clock = new THREE.Clock();
     let playT = 0;
@@ -947,7 +979,7 @@ export default function QwenChain3D({
       let focus: Set<string> | null = null;
       if (trace && sel) {
         focus = new Set([sel]);
-        QWEN35_CHAIN_EDGES.forEach((e) => {
+        edges.forEach((e) => {
           if (e.from === sel) focus!.add(e.to);
           if (e.to === sel) focus!.add(e.from);
         });
@@ -1023,23 +1055,23 @@ export default function QwenChain3D({
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [chainData, scaleByParams]);
 
   if (webglError) {
     return (
-      <div className="h-[620px] flex items-center justify-center text-[13px] text-[#9399A2]">
+      <div className="h-[600px] flex items-center justify-center text-[13px] text-[#9399A2]">
         当前浏览器暂不支持 WebGL 3D 渲染。
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-[580px] sm:h-[660px] overflow-hidden select-none bg-[#08090D]">
+    <div className="relative w-full h-[580px] sm:h-[640px] overflow-hidden select-none bg-[#08090D]">
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(ellipse at 50% 48%, rgba(227, 140, 92, 0.05) 0%, rgba(82, 199, 154, 0.04) 45%, rgba(8, 9, 13, 0) 75%)',
+            'radial-gradient(ellipse at 50% 48%, rgba(82, 199, 154, 0.05) 0%, rgba(126, 168, 232, 0.04) 45%, rgba(8, 9, 13, 0) 75%)',
         }}
       />
       <div ref={containerRef} className="w-full h-full" />
