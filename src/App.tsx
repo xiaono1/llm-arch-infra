@@ -1,5 +1,6 @@
 import { Navbar } from './components/Navbar';
 import { Hero } from './components/Hero';
+import { ArchitectureLab3D } from './components/ArchitectureLab3D';
 import { ChapterAttention } from './components/ChapterAttention';
 import { ChapterMoeEp } from './components/ChapterMoeEp';
 import { ChapterCompute } from './components/ChapterCompute';
@@ -12,6 +13,7 @@ export function App() {
       <Navbar />
       <main>
         <Hero />
+        <ArchitectureLab3D />
         <ChapterAttention />
         <ChapterMoeEp />
         <ChapterCompute />

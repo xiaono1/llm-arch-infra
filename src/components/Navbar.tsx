@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Github, Cpu } from 'lucide-react';
 
 const NAV_ITEMS = [
+  { id: 'lab-3d', num: '3D', label: 'Qwen3.5 透视' },
   { id: 'attention', num: '01', label: '显存与带宽墙' },
   { id: 'moe-ep', num: '02', label: 'MoE 与专家并行' },
   { id: 'compute-roofline', num: '03', label: 'FP8 · MTP · Roofline' },

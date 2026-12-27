@@ -273,17 +273,17 @@ export function Hero() {
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
-                href="#attention"
+                href="#lab-3d"
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#F4F1EA] hover:bg-white text-[#08090A] text-[13px] font-medium transition-colors"
               >
-                <span>进入显存墙与 KV 模拟器</span>
+                <span>进入 Qwen3.5 3D 透视</span>
                 <ArrowDownRight className="w-4 h-4" />
               </a>
               <a
-                href="#timeline"
+                href="#attention"
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-[#F4F1EA] text-[13px] transition-colors"
               >
-                <span>浏览 18 个开源里程碑</span>
+                <span>KV Cache 显存模拟器</span>
               </a>
             </div>
           </motion.div>
