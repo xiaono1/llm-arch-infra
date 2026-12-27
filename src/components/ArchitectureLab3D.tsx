@@ -8,9 +8,9 @@ import {
   X,
   ArrowRight,
 } from 'lucide-react';
-import { QWEN35_NODES, TENSOR_JOURNEY } from './three/QwenSerpentine3D';
+import { QWEN35_CHAIN_NODES, TENSOR_JOURNEY } from './three/QwenChain3D';
 
-const QwenSerpentine3D = lazy(() => import('./three/QwenSerpentine3D'));
+const QwenChain3D = lazy(() => import('./three/QwenChain3D'));
 
 export function ArchitectureLab3D() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -19,7 +19,7 @@ export function ArchitectureLab3D() {
   const [resetSignal, setResetSignal] = useState(0);
 
   const selectedNode = selectedId
-    ? QWEN35_NODES.find((n) => n.id === selectedId) ?? null
+    ? QWEN35_CHAIN_NODES.find((n) => n.id === selectedId) ?? null
     : null;
 
   return (
@@ -33,10 +33,10 @@ export function ArchitectureLab3D() {
           <div>
             <div className="font-mono text-[11px] tracking-[0.16em] uppercase text-[#52C79A] mb-2 flex items-center gap-2">
               <Box className="w-3.5 h-3.5" />
-              <span>3D Architecture View</span>
+              <span>3D Architecture View · Volume ∝ Parameters</span>
             </div>
             <h2 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-[#F4F1EA]">
-              Qwen3.5-397B-A17B 3D 结构图
+              Qwen3.5-397B-A17B 3D 纵链结构图
             </h2>
           </div>
 
@@ -58,19 +58,17 @@ export function ArchitectureLab3D() {
           </div>
         </div>
 
-        {/* Full-Width Minimal 3D Card (Model Atlas serene aesthetic) */}
+        {/* Full-Width Minimal 3D Card */}
         <div className="linear-card rounded-2xl overflow-hidden relative">
           {/* Minimal Top Bar */}
           <div className="px-4 sm:px-5 py-3 border-b border-white/[0.06] bg-[#0B0D12] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-[11px]">
               <span className="text-[#F4F1EA] font-medium">
-                60 层 = 15 × (3 GDN + 1 Full Attn)
+                ↓ 自顶向下纵链 · 3D 体积 ∝ 参数量 (V ∝ P)
               </span>
               <span className="text-[#5E6570]">·</span>
-              <span className="text-[#9399A2]">397B 总参 / 17B 激活 (4.3%)</span>
-              <span className="hidden sm:inline text-[#5E6570]">·</span>
-              <span className="hidden sm:inline text-[#5E6570]">
-                左键拖拽旋转 · 滚轮缩放 · 点击模块看张量维度
+              <span className="text-[#9399A2]">
+                左键旋转 · 右键上下平移 · 滚轮缩放
               </span>
             </div>
 
@@ -114,12 +112,12 @@ export function ArchitectureLab3D() {
           <div className="relative">
             <Suspense
               fallback={
-                <div className="h-[480px] sm:h-[540px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
-                  正在加载 3D 结构图...
+                <div className="h-[580px] sm:h-[660px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
+                  正在加载 3D 纵链结构图...
                 </div>
               }
             >
-              <QwenSerpentine3D
+              <QwenChain3D
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 traceMode={traceMode}
@@ -128,9 +126,9 @@ export function ArchitectureLab3D() {
               />
             </Suspense>
 
-            {/* Floating Compact Node Inspector (ONLY appears when user clicks a 3D slab!) */}
+            {/* Compact Floating Inspector Card (ONLY when clicked) */}
             {selectedNode && (
-              <div className="absolute bottom-4 right-4 left-4 sm:left-auto sm:w-[370px] rounded-xl bg-[#0B0E14]/92 backdrop-blur-md border border-white/[0.15] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.75)] z-30">
+              <div className="absolute bottom-4 right-4 left-4 sm:left-auto sm:w-[390px] rounded-xl bg-[#0B0E14]/94 backdrop-blur-md border border-white/[0.16] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.78)] z-30">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
@@ -151,18 +149,14 @@ export function ArchitectureLab3D() {
                   </button>
                 </div>
 
-                <div className="mt-2.5 grid grid-cols-2 gap-2 font-mono text-[10.5px]">
-                  <div className="px-2 py-1.5 rounded bg-white/[0.03] border border-white/[0.06]">
-                    <div className="text-[#5E6570] text-[9.5px]">Input → Output</div>
-                    <div className="text-[#F4F1EA] mt-0.5 truncate" title={`${selectedNode.inShape} → ${selectedNode.outShape}`}>
-                      {selectedNode.outShape}
-                    </div>
+                <div className="mt-2.5 grid grid-cols-1 gap-1.5 font-mono text-[10.5px]">
+                  <div className="px-2.5 py-1.5 rounded bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2">
+                    <span className="text-[#5E6570] shrink-0">输出张量</span>
+                    <span className="text-[#F4F1EA] truncate">{selectedNode.outShape}</span>
                   </div>
-                  <div className="px-2 py-1.5 rounded bg-white/[0.03] border border-white/[0.06]">
-                    <div className="text-[#5E6570] text-[9.5px]">参数规模</div>
-                    <div className="text-[#F4F1EA] mt-0.5 truncate">
-                      {selectedNode.params}
-                    </div>
+                  <div className="px-2.5 py-1.5 rounded bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2">
+                    <span className="text-[#5E6570] shrink-0">参数规模</span>
+                    <span className="text-[#F4F1EA]">{selectedNode.paramsText}</span>
                   </div>
                 </div>
 
@@ -173,10 +167,10 @@ export function ArchitectureLab3D() {
             )}
           </div>
 
-          {/* Slim Bottom Tensor Journey Bar (Model Atlas signature) */}
+          {/* Slim Bottom Tensor Journey Bar */}
           <div className="px-4 sm:px-5 py-2.5 border-t border-white/[0.06] bg-[#090B0F] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
-              <span className="text-[#5E6570] mr-1">张量旅程</span>
+              <span className="text-[#5E6570] mr-1">张量与参数比例</span>
               {TENSOR_JOURNEY.map((stop, idx) => {
                 const active = selectedId === stop.nodeId;
                 return (
@@ -206,13 +200,13 @@ export function ArchitectureLab3D() {
 
             <div className="hidden xl:flex items-center gap-3 font-mono text-[10px] text-[#5E6570]">
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-[#52C79A]" /> GDN ×45
+                <span className="w-2 h-2 rounded-xs bg-[#52C79A]" /> GDN (0.07B)
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-[#7EA8E8]" /> Full Attn ×15
+                <span className="w-2 h-2 rounded-xs bg-[#7EA8E8]" /> Attn (0.11B)
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-[#E38C5C]" /> 512E MoE
+                <span className="w-2 h-2 rounded-xs bg-[#E38C5C]" /> MoE (6.45B)
               </span>
             </div>
           </div>
