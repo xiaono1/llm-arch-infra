@@ -505,7 +505,7 @@ export default function QwenChain3D({
     const unitBoxGeom = new THREE.BoxGeometry(1, 1, 1);
     disposableGeoms.push(unitBoxGeom);
 
-    const sharedMat = new THREE.MeshBasicMaterial({ color: 0xf6c973 });
+    const sharedMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
     disposableMats.push(sharedMat);
     const sharedExpertMesh = new THREE.InstancedMesh(
       unitBoxGeom,
