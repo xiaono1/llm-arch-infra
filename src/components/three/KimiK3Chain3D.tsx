@@ -104,7 +104,6 @@ export default function KimiK3Chain3D({
   resetSignal,
 }: KimiK3Chain3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [webglError, setWebglError] = useState(false);
 
   // Optionally scale block volumes monotonically with real parameter counts (V ∝ P^0.24)
@@ -127,30 +126,22 @@ export default function KimiK3Chain3D({
 
   const stateRef = useRef({
     selectedId,
-    hoveredId,
     kvPreset,
     onSelect,
     onAutoKvStep,
   });
   stateRef.current = {
     selectedId,
-    hoveredId,
     kvPreset,
     onSelect,
     onAutoKvStep,
   };
 
   const resetRef = useRef(0);
-  const boostFpsRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     resetRef.current = resetSignal;
-    boostFpsRef.current?.();
   }, [resetSignal]);
-
-  useEffect(() => {
-    boostFpsRef.current?.();
-  }, [selectedId, hoveredId, kvPreset]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -207,6 +198,11 @@ export default function KimiK3Chain3D({
     controls.dampingFactor = 0.08;
     controls.enablePan = true;
     controls.screenSpacePanning = true;
+    controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: null as unknown as THREE.MOUSE,
+    };
     controls.target.copy(DEFAULT_TARGET);
     controls.minDistance = 8;
     controls.maxDistance = 110;
@@ -979,17 +975,12 @@ export default function KimiK3Chain3D({
     scene.add(particleMesh);
 
     // =========================================================================
-    // 4. INTERSECTION OBSERVER + INTERACTION + ADAPTIVE 30/60FPS LOOP
+    // 4. INTERSECTION OBSERVER + STRICT SINGLE-RAF LOOP (ZERO FORK BOMB)
     // =========================================================================
     let isVisibleInViewport = true;
     let animId = 0;
-    let highFpsUntil = performance.now() + 800;
-
-    const triggerHighFps = () => {
-      highFpsUntil = performance.now() + 900;
-      startLoop();
-    };
-    boostFpsRef.current = triggerHighFps;
+    let loopRunning = false;
+    let hoveredNodeId: string | null = null;
 
     const io = new IntersectionObserver(
       (entries) => {
@@ -1004,6 +995,7 @@ export default function KimiK3Chain3D({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downPt = { x: 0, y: 0 };
+    let downButton = -1;
     let isUserInteracting = false;
 
     const getHit = (cx: number, cy: number): string | null => {
@@ -1015,28 +1007,34 @@ export default function KimiK3Chain3D({
       return hits.length > 0 ? (hits[0].object.userData.nodeId as string) : null;
     };
 
-    const onControlsChange = () => triggerHighFps();
     const onControlsStart = () => {
       isUserInteracting = true;
-      triggerHighFps();
     };
     const onControlsEnd = () => {
       isUserInteracting = false;
-      triggerHighFps();
     };
-    controls.addEventListener('change', onControlsChange);
     controls.addEventListener('start', onControlsStart);
     controls.addEventListener('end', onControlsEnd);
 
+    // Prevent browser middle-click auto-scroll icon so middle-drag pans cleanly
+    const onMouseDownPreventMiddle = (e: MouseEvent) => {
+      if (e.button === 1) e.preventDefault();
+    };
+    const onAuxClick = (e: MouseEvent) => {
+      if (e.button === 1) e.preventDefault();
+    };
+
     const onDown = (e: PointerEvent) => {
       downPt = { x: e.clientX, y: e.clientY };
+      downButton = e.button;
+      if (e.button === 1) e.preventDefault();
     };
     const onUp = (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) < 6) {
+      if (downButton === 0 && e.button === 0 && Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) < 6) {
         const hit = getHit(e.clientX, e.clientY);
         stateRef.current.onSelect(hit);
-        triggerHighFps();
       }
+      downButton = -1;
     };
     let lastHoverCheck = 0;
     const onMove = (e: PointerEvent) => {
@@ -1045,10 +1043,12 @@ export default function KimiK3Chain3D({
       if (now - lastHoverCheck < 55) return;
       lastHoverCheck = now;
       const hit = getHit(e.clientX, e.clientY);
-      setHoveredId((prev) => (prev === hit ? prev : hit));
+      hoveredNodeId = hit;
       renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
     };
 
+    renderer.domElement.addEventListener('mousedown', onMouseDownPreventMiddle);
+    renderer.domElement.addEventListener('auxclick', onAuxClick);
     renderer.domElement.addEventListener('pointerdown', onDown);
     renderer.domElement.addEventListener('pointerup', onUp);
     renderer.domElement.addEventListener('pointermove', onMove);
@@ -1060,7 +1060,6 @@ export default function KimiK3Chain3D({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      triggerHighFps();
     });
     resizeObserver.observe(container);
 
@@ -1093,19 +1092,14 @@ export default function KimiK3Chain3D({
     const pMat4 = new THREE.Matrix4();
 
     const step = (now: number) => {
-      animId = 0;
-      if (!isVisibleInViewport) return;
-
-      const interactive = isUserInteracting || resetting || now < highFpsUntil;
-      const minInterval = interactive ? 0 : 32;
-      const elapsedMs = now - lastFrameTime;
-
-      if (elapsedMs < minInterval) {
-        animId = requestAnimationFrame(step);
+      if (!isVisibleInViewport) {
+        loopRunning = false;
+        animId = 0;
         return;
       }
 
-      const dt = Math.min(elapsedMs / 1000, 0.06);
+      const elapsedMs = Math.max(0, now - lastFrameTime);
+      const dt = Math.min(elapsedMs / 1000, 0.05);
       lastFrameTime = now;
       playT += dt;
 
@@ -1115,7 +1109,8 @@ export default function KimiK3Chain3D({
         applySparseExpertActive(expertTick);
       }
 
-      const { selectedId: sel, hoveredId: hov } = stateRef.current;
+      const sel = stateRef.current.selectedId;
+      const hov = hoveredNodeId;
 
       if (resetRef.current !== lastReset) {
         lastReset = resetRef.current;
@@ -1293,21 +1288,23 @@ export default function KimiK3Chain3D({
     };
 
     const startLoop = () => {
-      if (!animId && isVisibleInViewport) {
-        lastFrameTime = performance.now();
-        animId = requestAnimationFrame(step);
-      }
+      if (loopRunning || !isVisibleInViewport) return;
+      loopRunning = true;
+      lastFrameTime = performance.now();
+      animId = requestAnimationFrame(step);
     };
 
     startLoop();
 
     return () => {
+      loopRunning = false;
       io.disconnect();
       if (animId) cancelAnimationFrame(animId);
       resizeObserver.disconnect();
-      controls.removeEventListener('change', onControlsChange);
       controls.removeEventListener('start', onControlsStart);
       controls.removeEventListener('end', onControlsEnd);
+      renderer.domElement.removeEventListener('mousedown', onMouseDownPreventMiddle);
+      renderer.domElement.removeEventListener('auxclick', onAuxClick);
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
       renderer.domElement.removeEventListener('pointermove', onMove);
