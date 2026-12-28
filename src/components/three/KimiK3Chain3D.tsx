@@ -333,11 +333,11 @@ export default function KimiK3Chain3D({
         new THREE.Vector3(frameMinX, g.maxY, -0.68),
       ]);
       const outlineMat = new THREE.LineDashedMaterial({
-        color: col.clone().multiplyScalar(0.65),
+        color: col,
         dashSize: 0.22,
-        gapSize: 0.16,
+        gapSize: 0.14,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.58,
       });
       disposableGeoms.push(outlineGeom);
       disposableMats.push(outlineMat);
