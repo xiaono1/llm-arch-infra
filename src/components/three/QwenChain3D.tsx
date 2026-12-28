@@ -1065,7 +1065,6 @@ export default function QwenChain3D({
     let lastReportedKvBlocks = -1;
     let prevKvPreset = stateRef.current.kvPreset;
     let autoKvBlocks = 1;
-    let autoMaxOscillations = 0;
     let kvScanDir: -1 | 1 = -1; // -1: HBM read (tail -> GQA), +1: append write (GQA -> tail)
     let kvScanX = kvStartX + 0.16;
     let kvBallCurScale = 0.45;
@@ -1154,8 +1153,8 @@ export default function QwenChain3D({
           prevKvPreset = preset;
           if (preset === 'auto') {
             autoKvBlocks = 1;
-            autoMaxOscillations = 0;
             kvScanX = kvStartX + 0.16;
+            kvBallCurScale = 0.45;
             kvScanDir = -1;
           }
         }
@@ -1184,35 +1183,27 @@ export default function QwenChain3D({
           if (kvScanDir === -1) {
             kvScanX -= KV_READ_SPEED * dt;
             if (kvScanX <= gqaRightEdgeX) {
-              kvScanX = gqaRightEdgeX;
-              kvScanDir = 1;
+              if (preset === 'auto' && autoKvBlocks >= KV_MAX_BLOCKS) {
+                // Final max-length read arrives at GQA: end cycle here without bouncing back!
+                autoKvBlocks = 1;
+                activeBlocks = 1;
+                kvScanX = kvStartX + 0.16;
+                kvBallCurScale = 0.45;
+                kvScanDir = -1;
+              } else {
+                kvScanX = gqaRightEdgeX;
+                kvScanDir = 1;
+              }
             }
           } else {
             kvScanX += KV_WRITE_SPEED * dt;
             if (kvScanX >= rightTargetX) {
               kvScanX = rightTargetX;
-              if (preset === 'auto') {
-                if (autoKvBlocks < KV_MAX_BLOCKS) {
-                  autoKvBlocks += 1;
-                  activeBlocks = autoKvBlocks;
-                  kvScanDir = -1;
-                } else {
-                  autoMaxOscillations += 1;
-                  if (autoMaxOscillations >= 1) {
-                    // Completed a full 1M round-trip; restart Decode loop cleanly from 1 block
-                    autoKvBlocks = 1;
-                    autoMaxOscillations = 0;
-                    activeBlocks = 1;
-                    kvScanX = kvStartX + 0.16;
-                    kvBallCurScale = 0.45;
-                    kvScanDir = -1;
-                  } else {
-                    kvScanDir = -1;
-                  }
-                }
-              } else {
-                kvScanDir = -1;
+              if (preset === 'auto' && autoKvBlocks < KV_MAX_BLOCKS) {
+                autoKvBlocks += 1;
+                activeBlocks = autoKvBlocks;
               }
+              kvScanDir = -1;
             }
           }
 
