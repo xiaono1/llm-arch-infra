@@ -365,10 +365,10 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
   // 2. REPEATING 3:1 UNIT (×15 = 60 Layers): L1 GDN -> L2 GDN -> L3 GDN -> L4 GQA
   const outerTopY = cursorY - 0.36;
   const blockDefs = [
-    { prefix: 'b0', layer: 'Layer 1', isGqa: false, title: 'Layer 1 (GDN+MoE)', paramBadge: '6.52B' },
-    { prefix: 'b1', layer: 'Layer 2', isGqa: false, title: 'Layer 2 (GDN+MoE)', paramBadge: '6.52B' },
-    { prefix: 'b2', layer: 'Layer 3', isGqa: false, title: 'Layer 3 (GDN+MoE)', paramBadge: '6.52B' },
-    { prefix: 'b3', layer: 'Layer 4', isGqa: true, title: 'Layer 4 (GQA+MoE)', paramBadge: '6.56B' },
+    { prefix: 'b0', layer: 'Layer 1', isGqa: false, title: 'Layer 1', paramBadge: '6.52B' },
+    { prefix: 'b1', layer: 'Layer 2', isGqa: false, title: 'Layer 2', paramBadge: '6.52B' },
+    { prefix: 'b2', layer: 'Layer 3', isGqa: false, title: 'Layer 3', paramBadge: '6.52B' },
+    { prefix: 'b3', layer: 'Layer 4', isGqa: true, title: 'Layer 4', paramBadge: '6.56B' },
   ];
 
   blockDefs.forEach((b) => {
