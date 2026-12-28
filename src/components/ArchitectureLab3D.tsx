@@ -7,14 +7,17 @@ import {
   X,
   ArrowRight,
   Scale,
+  Code2,
 } from 'lucide-react';
 import { QWEN35_CHAIN_NODES, TENSOR_JOURNEY } from '../data/qwen35Chain';
+import { QwenCodeSidebar } from './three/QwenCodeSidebar';
 
 const QwenChain3D = lazy(() => import('./three/QwenChain3D'));
 
 export function ArchitectureLab3D() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scaleByParams, setScaleByParams] = useState(false);
+  const [showCode, setShowCode] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [resetSignal, setResetSignal] = useState(0);
 
@@ -73,6 +76,21 @@ export function ArchitectureLab3D() {
             </div>
 
             <div className="flex items-center gap-1.5">
+              {/* Toggleable Read-Only PyTorch Code Sidebar (Model Atlas style) */}
+              <button
+                type="button"
+                onClick={() => setShowCode((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-mono text-[11px] border transition-all cursor-pointer ${
+                  showCode
+                    ? 'bg-[#D97757]/20 border-[#D97757]/55 text-[#F4F1EA]'
+                    : 'bg-white/[0.03] border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA]'
+                }`}
+                title="展开/收起只读 PyTorch 模型定义代码侧边栏"
+              >
+                <Code2 className="w-3 h-3" />
+                <span>{showCode ? '隐藏代码' : '查看代码'}</span>
+              </button>
+
               {/* Optional V ∝ P & Param Labels Toggle (Default OFF for sleek balanced look) */}
               <button
                 type="button"
@@ -111,63 +129,84 @@ export function ArchitectureLab3D() {
             </div>
           </div>
 
-          {/* Full-Width 3D Viewport */}
-          <div className="relative">
-            <Suspense
-              fallback={
-                <div className="h-[580px] sm:h-[640px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
-                  正在加载 3D 纵链结构图...
-                </div>
-              }
-            >
-              <QwenChain3D
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-                scaleByParams={scaleByParams}
-                isPlaying={isPlaying}
-                resetSignal={resetSignal}
+          {/* Optional Left Read-Only Code Sidebar + Right 3D Viewport */}
+          <div className="flex flex-col lg:flex-row">
+            {showCode && (
+              <QwenCodeSidebar
+                selectedNode={selectedNode}
+                onSelectNode={setSelectedId}
+                onClose={() => setShowCode(false)}
               />
-            </Suspense>
-
-            {/* Compact Floating Inspector Card (ONLY when clicked) */}
-            {selectedNode && (
-              <div className="absolute bottom-4 right-4 left-4 sm:left-auto sm:w-[390px] rounded-xl bg-[#0B0E14]/94 backdrop-blur-md border border-white/[0.16] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.78)] z-30">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: selectedNode.color }}
-                    />
-                    <span className="text-[13.5px] font-medium text-[#F4F1EA] truncate">
-                      {selectedNode.title}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(null)}
-                    className="p-0.5 text-[#5E6570] hover:text-[#F4F1EA] cursor-pointer"
-                    aria-label="关闭详情"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="mt-2.5 grid grid-cols-1 gap-1.5 font-mono text-[10.5px]">
-                  <div className="px-2.5 py-1.5 rounded bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2">
-                    <span className="text-[#5E6570] shrink-0">输出张量</span>
-                    <span className="text-[#F4F1EA] truncate">{selectedNode.outShape}</span>
-                  </div>
-                  <div className="px-2.5 py-1.5 rounded bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2">
-                    <span className="text-[#5E6570] shrink-0">参数规模</span>
-                    <span className="text-[#F4F1EA]">{selectedNode.paramsText}</span>
-                  </div>
-                </div>
-
-                <p className="mt-2.5 text-[12px] leading-relaxed text-[#9399A2]">
-                  {selectedNode.summary}
-                </p>
-              </div>
             )}
+
+            <div className="relative flex-1 min-w-0">
+              <Suspense
+                fallback={
+                  <div className="h-[580px] sm:h-[640px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
+                    正在加载 3D 纵链结构图...
+                  </div>
+                }
+              >
+                <QwenChain3D
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  scaleByParams={scaleByParams}
+                  isPlaying={isPlaying}
+                  resetSignal={resetSignal}
+                />
+              </Suspense>
+
+              {/* Compact Floating Inspector Card (ONLY when clicked) */}
+              {selectedNode && (
+                <div className="absolute bottom-4 right-4 left-4 sm:left-auto sm:w-[370px] rounded-xl bg-[#0B0E14]/95 border border-white/[0.16] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.78)] z-30">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: selectedNode.color }}
+                      />
+                      <span className="text-[13.5px] font-medium text-[#F4F1EA] truncate">
+                        {selectedNode.title}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(null)}
+                      className="p-0.5 text-[#5E6570] hover:text-[#F4F1EA] cursor-pointer"
+                      aria-label="关闭详情"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="mt-2.5 grid grid-cols-1 gap-1.5 font-mono text-[10.5px]">
+                    <div className="px-2.5 py-1.5 rounded bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2">
+                      <span className="text-[#5E6570] shrink-0">输出张量</span>
+                      <span className="text-[#F4F1EA] truncate">{selectedNode.outShape}</span>
+                    </div>
+                    <div className="px-2.5 py-1.5 rounded bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2">
+                      <span className="text-[#5E6570] shrink-0">参数规模</span>
+                      <span className="text-[#F4F1EA]">{selectedNode.paramsText}</span>
+                    </div>
+                  </div>
+
+                  <p className="mt-2.5 text-[12px] leading-relaxed text-[#9399A2]">
+                    {selectedNode.summary}
+                  </p>
+
+                  {!showCode && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCode(true)}
+                      className="mt-2.5 inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[#D97757] hover:text-[#E5957A] cursor-pointer"
+                    >
+                      <Code2 className="w-3 h-3" />
+                      <span>在代码侧边栏查看定义 (L{selectedNode.codeRange[0]}–L{selectedNode.codeRange[1]})</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Slim Bottom Tensor Journey Bar */}
