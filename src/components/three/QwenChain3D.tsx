@@ -690,18 +690,20 @@ export default function QwenChain3D({
           y: m.pos[1],
         });
 
-        // Label every GDN State cube cleanly (L1 gives full O(1) spec, L2/L3 concise O(1))
-        const { sprite, tex, mat } = createPillSprite(
-          'State Sₜ',
-          idx === 0 ? 'O(1) 恒定 2MB/层' : 'O(1) 恒定',
-          '#52C79A',
-          0.6,
-          false
-        );
-        disposableTextures.push(tex);
-        disposableMats.push(mat);
-        sprite.position.set(kvStartX + 0.9 + sprite.scale.x / 2, m.pos[1], 0);
-        scene.add(sprite);
+        // Label only on top GDN State cube (L1) to keep the right side clean & uncluttered
+        if (idx === 0) {
+          const { sprite, tex, mat } = createPillSprite(
+            'State Sₜ',
+            'O(1) 恒定 2MB/层',
+            '#52C79A',
+            0.62,
+            false
+          );
+          disposableTextures.push(tex);
+          disposableMats.push(mat);
+          sprite.position.set(kvStartX + 0.9 + sprite.scale.x / 2, m.pos[1], 0);
+          scene.add(sprite);
+        }
       });
 
       // Layer 4 (GQA): Growing O(N) Paged KV Cache Track + 16 Instanced Blocks + On-Line HBM Scan Ball
@@ -1061,6 +1063,8 @@ export default function QwenChain3D({
     let resetting = false;
     let lastExpertTick = 0;
     let lastReportedKvBlocks = -1;
+    let kvScanX = kvStartX + KV_BLOCK_PITCH;
+    const KV_HBM_SPEED = 3.4; // Constant HBM read bandwidth velocity (world units/sec)
     const kvMat4 = new THREE.Matrix4();
     const kvPosVec = new THREE.Vector3();
     const kvScaleVec = new THREE.Vector3();
@@ -1144,8 +1148,8 @@ export default function QwenChain3D({
         else if (preset === '256K') activeBlocks = 9;
         else if (preset === '1M') activeBlocks = 16;
         else {
-          // Auto Decode mode: smoothly appends 1 KV block every ~0.55s (1 -> 16 -> pause -> loop)
-          const cycle = Math.floor(playT / 0.55) % (KV_MAX_BLOCKS + 3);
+          // Auto Decode mode: smoothly appends 1 KV block every ~0.55s (1 -> 16 -> hold -> loop)
+          const cycle = Math.floor(playT / 0.55) % (KV_MAX_BLOCKS + 4);
           activeBlocks = Math.min(KV_MAX_BLOCKS, Math.max(1, cycle + 1));
         }
 
@@ -1184,12 +1188,15 @@ export default function QwenChain3D({
         }
 
         // HBM Read-Back Scan Ball riding DEAD-CENTER ON the KV rail line (y = gqaY, z = 0)!
+        // Uses continuous world-X integration so growing activeBlocks NEVER resets the ball mid-flight!
         if (kvScanBall) {
           const spanEnd = kvStartX + activeBlocks * KV_BLOCK_PITCH;
-          const scanSpeed = Math.max(0.28, 1.35 / Math.sqrt(activeBlocks));
-          const u = (playT * scanSpeed) % 1;
-          const scanX = spanEnd - u * (spanEnd - gqaRightEdgeX);
-          kvScanBall.position.set(scanX, gqaY, 0);
+          if (kvScanX > spanEnd) kvScanX = spanEnd;
+          kvScanX -= KV_HBM_SPEED * dt;
+          if (kvScanX <= gqaRightEdgeX) {
+            kvScanX = spanEnd;
+          }
+          kvScanBall.position.set(kvScanX, gqaY, 0);
         }
       }
 
