@@ -1063,8 +1063,13 @@ export default function QwenChain3D({
     let resetting = false;
     let lastExpertTick = 0;
     let lastReportedKvBlocks = -1;
-    let kvScanX = kvStartX + KV_BLOCK_PITCH;
-    const KV_HBM_SPEED = 3.4; // Constant HBM read bandwidth velocity (world units/sec)
+    let prevKvPreset = stateRef.current.kvPreset;
+    let autoKvBlocks = 1;
+    let autoMaxOscillations = 0;
+    let kvScanDir: -1 | 1 = -1; // -1: HBM read (tail -> GQA), +1: append write (GQA -> tail)
+    let kvScanX = kvStartX + 0.16;
+    const KV_READ_SPEED = 7.5; // Constant HBM read bandwidth velocity (world units/sec)
+    const KV_WRITE_SPEED = 10.5; // New token KV write-out velocity (world units/sec)
     const kvMat4 = new THREE.Matrix4();
     const kvPosVec = new THREE.Vector3();
     const kvScaleVec = new THREE.Vector3();
@@ -1142,15 +1147,85 @@ export default function QwenChain3D({
       // Update Right-Side KV Cache Simulator (when enabled)
       if (showKvSim && kvBlocksMesh) {
         const preset = stateRef.current.kvPreset;
+        if (preset !== prevKvPreset) {
+          prevKvPreset = preset;
+          if (preset === 'auto') {
+            autoKvBlocks = 1;
+            autoMaxOscillations = 0;
+            kvScanX = kvStartX + 0.16;
+            kvScanDir = -1;
+          }
+        }
+
         let activeBlocks = 1;
         if (preset === '4K') activeBlocks = 1;
         else if (preset === '64K') activeBlocks = 4;
         else if (preset === '256K') activeBlocks = 9;
         else if (preset === '1M') activeBlocks = 16;
-        else {
-          // Auto Decode mode: smoothly appends 1 KV block every ~0.55s (1 -> 16 -> hold -> loop)
-          const cycle = Math.floor(playT / 0.55) % (KV_MAX_BLOCKS + 4);
-          activeBlocks = Math.min(KV_MAX_BLOCKS, Math.max(1, cycle + 1));
+        else activeBlocks = autoKvBlocks;
+
+        // Gentle in-place update pulse on fixed O(1) GDN State cubes + fast O(1) on-line scan balls!
+        const pulse = 0.2 + Math.abs(Math.sin(playT * 2.8)) * 0.45;
+        for (let i = 0; i < gdnStateMats.length; i++) {
+          gdnStateMats[i].emissiveIntensity = pulse;
+          const sc = 1 + Math.sin(playT * 2.8 + i * 0.8) * 0.03;
+          gdnStateMeshes[i].scale.set(sc, sc, sc);
+        }
+        for (let i = 0; i < gdnScanTracks.length; i++) {
+          const tr = gdnScanTracks[i];
+          // Fast ping-pong read/write directly along the short O(1) conduit line (y = tr.y, z = 0)
+          const u = 0.5 + 0.5 * Math.sin(playT * 4.2 + i * 1.1);
+          const x = tr.startX + u * (tr.endX - tr.startX);
+          tr.ball.position.set(x, tr.y, 0);
+        }
+
+        // HBM Read/Write Oscillating Scan Ball riding DEAD-CENTER ON the KV rail line (y = gqaY, z = 0)!
+        // 1. Read pass (-1): sweeps full KV Cache -> GQA (time grows O(N) with context length!)
+        // 2. Write pass (+1): bounces GQA -> tail; in 'auto' mode, deposits the next KV block UPON ARRIVAL!
+        if (kvScanBall) {
+          const isGrowingAuto = preset === 'auto' && autoKvBlocks < KV_MAX_BLOCKS;
+          const rightTargetX = isGrowingAuto
+            ? kvStartX + 0.16 + autoKvBlocks * KV_BLOCK_PITCH
+            : kvStartX + 0.16 + (activeBlocks - 1) * KV_BLOCK_PITCH;
+
+          if (kvScanX > rightTargetX) kvScanX = rightTargetX;
+          if (kvScanX < gqaRightEdgeX) kvScanX = gqaRightEdgeX;
+
+          if (kvScanDir === -1) {
+            kvScanX -= KV_READ_SPEED * dt;
+            if (kvScanX <= gqaRightEdgeX) {
+              kvScanX = gqaRightEdgeX;
+              kvScanDir = 1;
+            }
+          } else {
+            kvScanX += KV_WRITE_SPEED * dt;
+            if (kvScanX >= rightTargetX) {
+              kvScanX = rightTargetX;
+              if (preset === 'auto') {
+                if (autoKvBlocks < KV_MAX_BLOCKS) {
+                  autoKvBlocks += 1;
+                  activeBlocks = autoKvBlocks;
+                  kvScanDir = -1;
+                } else {
+                  autoMaxOscillations += 1;
+                  if (autoMaxOscillations >= 1) {
+                    // Completed a full 1M round-trip; restart Decode loop cleanly from 1 block
+                    autoKvBlocks = 1;
+                    autoMaxOscillations = 0;
+                    activeBlocks = 1;
+                    kvScanX = kvStartX + 0.16;
+                    kvScanDir = -1;
+                  } else {
+                    kvScanDir = -1;
+                  }
+                }
+              } else {
+                kvScanDir = -1;
+              }
+            }
+          }
+
+          kvScanBall.position.set(kvScanX, gqaY, 0);
         }
 
         if (activeBlocks !== lastReportedKvBlocks) {
@@ -1170,33 +1245,6 @@ export default function QwenChain3D({
           if (preset === 'auto') {
             stateRef.current.onAutoKvStep?.(activeBlocks);
           }
-        }
-
-        // Gentle in-place update pulse on fixed O(1) GDN State cubes + fast O(1) on-line scan balls!
-        const pulse = 0.2 + Math.abs(Math.sin(playT * 2.8)) * 0.45;
-        for (let i = 0; i < gdnStateMats.length; i++) {
-          gdnStateMats[i].emissiveIntensity = pulse;
-          const sc = 1 + Math.sin(playT * 2.8 + i * 0.8) * 0.03;
-          gdnStateMeshes[i].scale.set(sc, sc, sc);
-        }
-        for (let i = 0; i < gdnScanTracks.length; i++) {
-          const tr = gdnScanTracks[i];
-          // Fast ping-pong read/write directly along the short O(1) conduit line (y = tr.y, z = 0)
-          const u = 0.5 + 0.5 * Math.sin(playT * 4.2 + i * 1.1);
-          const x = tr.startX + u * (tr.endX - tr.startX);
-          tr.ball.position.set(x, tr.y, 0);
-        }
-
-        // HBM Read-Back Scan Ball riding DEAD-CENTER ON the KV rail line (y = gqaY, z = 0)!
-        // Uses continuous world-X integration so growing activeBlocks NEVER resets the ball mid-flight!
-        if (kvScanBall) {
-          const spanEnd = kvStartX + activeBlocks * KV_BLOCK_PITCH;
-          if (kvScanX > spanEnd) kvScanX = spanEnd;
-          kvScanX -= KV_HBM_SPEED * dt;
-          if (kvScanX <= gqaRightEdgeX) {
-            kvScanX = spanEnd;
-          }
-          kvScanBall.position.set(kvScanX, gqaY, 0);
         }
       }
 
