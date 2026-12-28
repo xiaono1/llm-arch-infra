@@ -626,17 +626,23 @@ export default function QwenChain3D({
     let gqaRightEdgeX = 1.1;
     const gdnStateMats: THREE.MeshLambertMaterial[] = [];
     const gdnStateMeshes: THREE.Mesh[] = [];
+    const gdnScanTracks: { ball: THREE.Mesh; startX: number; endX: number; y: number }[] = [];
 
     if (showKvSim) {
       const gdnMixers = nodes.filter((n) => n.kind === 'gdn');
       const gqaMixer = nodes.find((n) => n.kind === 'gqa');
 
-      // 3× GDN Fixed O(1) State Cubes on the right
+      // 3× GDN Fixed O(1) State Cubes + labels + O(1) scan balls riding dead-center on each conduit!
       const stateCubeGeom = new THREE.BoxGeometry(0.56, 0.44, 0.56);
       const stateEdgeGeom = new THREE.EdgesGeometry(stateCubeGeom);
       const stateEdgeMat = new THREE.LineBasicMaterial({ color: 0x6ee7b7 });
-      disposableGeoms.push(stateCubeGeom, stateEdgeGeom);
-      disposableMats.push(stateEdgeMat);
+      const gdnBallGeom = new THREE.SphereGeometry(0.095, 8, 8);
+      const gdnBallMat = new THREE.MeshBasicMaterial({
+        color: 0xc6ffea,
+        depthTest: false,
+      });
+      disposableGeoms.push(stateCubeGeom, stateEdgeGeom, gdnBallGeom);
+      disposableMats.push(stateEdgeMat, gdnBallMat);
 
       gdnMixers.forEach((m, idx) => {
         const sMat = new THREE.MeshLambertMaterial({
@@ -647,17 +653,19 @@ export default function QwenChain3D({
         disposableMats.push(sMat);
         gdnStateMats.push(sMat);
 
+        const cubeCenterX = kvStartX + 0.32;
         const cube = new THREE.Mesh(stateCubeGeom, sMat);
-        cube.position.set(kvStartX + 0.32, m.pos[1], 0);
+        cube.position.set(cubeCenterX, m.pos[1], 0);
         const edges = new THREE.LineSegments(stateEdgeGeom, stateEdgeMat);
         cube.add(edges);
         scene.add(cube);
         gdnStateMeshes.push(cube);
 
         // Connecting conduit from GDN block to O(1) State Cube
+        const gdnRightX = m.pos[0] + m.size[0] / 2;
         const cGeom = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(m.pos[0] + m.size[0] / 2, m.pos[1], 0),
-          new THREE.Vector3(kvStartX + 0.02, m.pos[1], 0),
+          new THREE.Vector3(gdnRightX, m.pos[1], 0),
+          new THREE.Vector3(cubeCenterX, m.pos[1], 0),
         ]);
         const cMat = new THREE.LineDashedMaterial({
           color: 0x52c79a,
@@ -670,28 +678,38 @@ export default function QwenChain3D({
         cLine.computeLineDistances();
         scene.add(cLine);
 
-        // Label on first GDN state cube (clean, zero clutter)
-        if (idx === 0) {
-          const { sprite, tex, mat } = createPillSprite(
-            'State Sₜ',
-            'O(1) 恒定 2MB/层',
-            '#52C79A',
-            0.62,
-            false
-          );
-          disposableTextures.push(tex);
-          disposableMats.push(mat);
-          sprite.position.set(kvStartX + 0.9 + sprite.scale.x / 2, m.pos[1], 0);
-          scene.add(sprite);
-        }
+        // Fast O(1) state read/write scan ball riding dead-center ON the conduit line (y = m.pos[1], z = 0)
+        const sBall = new THREE.Mesh(gdnBallGeom, gdnBallMat);
+        sBall.position.set(cubeCenterX, m.pos[1], 0);
+        sBall.renderOrder = 15;
+        scene.add(sBall);
+        gdnScanTracks.push({
+          ball: sBall,
+          startX: gdnRightX,
+          endX: cubeCenterX,
+          y: m.pos[1],
+        });
+
+        // Label every GDN State cube cleanly (L1 gives full O(1) spec, L2/L3 concise O(1))
+        const { sprite, tex, mat } = createPillSprite(
+          'State Sₜ',
+          idx === 0 ? 'O(1) 恒定 2MB/层' : 'O(1) 恒定',
+          '#52C79A',
+          0.6,
+          false
+        );
+        disposableTextures.push(tex);
+        disposableMats.push(mat);
+        sprite.position.set(kvStartX + 0.9 + sprite.scale.x / 2, m.pos[1], 0);
+        scene.add(sprite);
       });
 
-      // Layer 4 (GQA): Growing O(N) Paged KV Cache Track + 16 Instanced Blocks + HBM Scan Ball
+      // Layer 4 (GQA): Growing O(N) Paged KV Cache Track + 16 Instanced Blocks + On-Line HBM Scan Ball
       if (gqaMixer) {
         gqaY = gqaMixer.pos[1];
         gqaRightEdgeX = gqaMixer.pos[0] + gqaMixer.size[0] / 2;
 
-        // Dashed track rail showing max 1M capacity slot
+        // Dashed track rail showing max 1M capacity slot (y = gqaY, z = 0)
         const trackEnd = kvStartX + KV_MAX_BLOCKS * KV_BLOCK_PITCH;
         const railGeom = new THREE.BufferGeometry().setFromPoints([
           new THREE.Vector3(gqaRightEdgeX, gqaY, 0),
@@ -720,13 +738,17 @@ export default function QwenChain3D({
         kvBlocksMesh = new THREE.InstancedMesh(kvBlockGeom, kvBlockMat, KV_MAX_BLOCKS);
         scene.add(kvBlocksMesh);
 
-        // Bright HBM Read-Back Scan Ball (sweeps right -> left across active KV blocks into GQA!)
+        // Bright HBM Read-Back Scan Ball riding DEAD-CENTER ON the dashed rail line (y = gqaY, z = 0)!
         const scanGeom = new THREE.SphereGeometry(0.11, 8, 8);
-        const scanMat = new THREE.MeshBasicMaterial({ color: 0xd8f3ff });
+        const scanMat = new THREE.MeshBasicMaterial({
+          color: 0xd8f3ff,
+          depthTest: false,
+        });
         disposableGeoms.push(scanGeom);
         disposableMats.push(scanMat);
         kvScanBall = new THREE.Mesh(scanGeom, scanMat);
-        kvScanBall.position.set(kvStartX, gqaY + 0.34, 0.15);
+        kvScanBall.position.set(kvStartX, gqaY, 0);
+        kvScanBall.renderOrder = 15;
         scene.add(kvScanBall);
 
         // KV Cache O(N) label cleanly above the track
@@ -1146,22 +1168,28 @@ export default function QwenChain3D({
           }
         }
 
-        // Gentle in-place update pulse on fixed O(1) GDN State cubes (size stays constant!)
+        // Gentle in-place update pulse on fixed O(1) GDN State cubes + fast O(1) on-line scan balls!
         const pulse = 0.2 + Math.abs(Math.sin(playT * 2.8)) * 0.45;
         for (let i = 0; i < gdnStateMats.length; i++) {
           gdnStateMats[i].emissiveIntensity = pulse;
           const sc = 1 + Math.sin(playT * 2.8 + i * 0.8) * 0.03;
           gdnStateMeshes[i].scale.set(sc, sc, sc);
         }
+        for (let i = 0; i < gdnScanTracks.length; i++) {
+          const tr = gdnScanTracks[i];
+          // Fast ping-pong read/write directly along the short O(1) conduit line (y = tr.y, z = 0)
+          const u = 0.5 + 0.5 * Math.sin(playT * 4.2 + i * 1.1);
+          const x = tr.startX + u * (tr.endX - tr.startX);
+          tr.ball.position.set(x, tr.y, 0);
+        }
 
-        // HBM Read-Back Scan Ball: sweeps from the right end of active KV Cache back into GQA!
+        // HBM Read-Back Scan Ball riding DEAD-CENTER ON the KV rail line (y = gqaY, z = 0)!
         if (kvScanBall) {
           const spanEnd = kvStartX + activeBlocks * KV_BLOCK_PITCH;
-          // Longer KV cache takes proportionally longer to scan back!
           const scanSpeed = Math.max(0.28, 1.35 / Math.sqrt(activeBlocks));
           const u = (playT * scanSpeed) % 1;
           const scanX = spanEnd - u * (spanEnd - gqaRightEdgeX);
-          kvScanBall.position.set(scanX, gqaY + 0.34, 0.15);
+          kvScanBall.position.set(scanX, gqaY, 0);
         }
       }
 
