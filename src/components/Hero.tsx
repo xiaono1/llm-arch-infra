@@ -225,13 +225,13 @@ export function Hero() {
       id="top"
       className="relative pt-28 pb-20 sm:pt-36 sm:pb-28 overflow-hidden border-b border-white/[0.06]"
     >
-      {/* Blueprint grid + Anthropic warm radial glow + Linear cool edge */}
+      {/* Blueprint grid + Anthropic warm radial glow (pure radial gradient without heavy CSS blur filter) */}
       <div className="absolute inset-0 bg-grid-blueprint pointer-events-none" />
       <div
-        className="absolute -top-40 left-1/2 -translate-x-1/2 w-[920px] h-[520px] rounded-full pointer-events-none blur-3xl opacity-70"
+        className="absolute -top-40 left-1/2 -translate-x-1/2 w-[960px] h-[540px] pointer-events-none opacity-80"
         style={{
           background:
-            'radial-gradient(ellipse at 35% 35%, rgba(217, 119, 87, 0.16) 0%, rgba(107, 155, 210, 0.09) 45%, rgba(8, 9, 10, 0) 75%)',
+            'radial-gradient(ellipse at 42% 38%, rgba(217, 119, 87, 0.14) 0%, rgba(107, 155, 210, 0.08) 42%, rgba(8, 9, 10, 0) 70%)',
         }}
       />
 
