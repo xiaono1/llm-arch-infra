@@ -1,7 +1,6 @@
 import { Suspense, lazy, useState } from 'react';
 import {
   Box,
-  Focus,
   Play,
   Pause,
   RotateCcw,
@@ -9,14 +8,13 @@ import {
   ArrowRight,
   Scale,
 } from 'lucide-react';
-import { QWEN35_CHAIN_NODES, TENSOR_JOURNEY } from './three/QwenChain3D';
+import { QWEN35_CHAIN_NODES, TENSOR_JOURNEY } from '../data/qwen35Chain';
 
 const QwenChain3D = lazy(() => import('./three/QwenChain3D'));
 
 export function ArchitectureLab3D() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scaleByParams, setScaleByParams] = useState(false);
-  const [traceMode, setTraceMode] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [resetSignal, setResetSignal] = useState(0);
 
@@ -92,18 +90,6 @@ export function ArchitectureLab3D() {
 
               <button
                 type="button"
-                onClick={() => setTraceMode((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-mono text-[11px] border transition-all cursor-pointer ${
-                  traceMode
-                    ? 'bg-[#D97757]/20 border-[#D97757]/50 text-[#F4F1EA]'
-                    : 'bg-white/[0.03] border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA]'
-                }`}
-              >
-                <Focus className="w-3 h-3" />
-                <span>Trace</span>
-              </button>
-              <button
-                type="button"
                 onClick={() => setIsPlaying((v) => !v)}
                 className="p-1.5 rounded-md bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA] cursor-pointer"
                 title={isPlaying ? '暂停粒子流' : '播放粒子流'}
@@ -138,7 +124,6 @@ export function ArchitectureLab3D() {
                 selectedId={selectedId}
                 onSelect={setSelectedId}
                 scaleByParams={scaleByParams}
-                traceMode={traceMode}
                 isPlaying={isPlaying}
                 resetSignal={resetSignal}
               />
@@ -221,7 +206,7 @@ export function ArchitectureLab3D() {
                 <span className="w-2 h-2 rounded-xs bg-[#52C79A]" /> 3× GDN
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-[#7EA8E8]" /> 1× Full Attn
+                <span className="w-2 h-2 rounded-xs bg-[#7EA8E8]" /> 1× GQA
               </span>
               <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-xs bg-[#E38C5C]" /> 512E MoE
