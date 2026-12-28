@@ -27,7 +27,7 @@ const KV_PRESET_INFO: Record<
 export function ArchitectureLab3D() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scaleByParams, setScaleByParams] = useState(false);
-  const [showKvSim, setShowKvSim] = useState(false);
+  const [showKvSim, setShowKvSim] = useState(true);
   const [kvPreset, setKvPreset] = useState<KvSimPreset>('auto');
   const [autoKvBlocks, setAutoKvBlocks] = useState(1);
   const [showCode, setShowCode] = useState(false);

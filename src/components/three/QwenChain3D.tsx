@@ -741,7 +741,7 @@ export default function QwenChain3D({
         scene.add(kvBlocksMesh);
 
         // Bright HBM Read-Back Scan Ball riding DEAD-CENTER ON the dashed rail line (y = gqaY, z = 0)!
-        const scanGeom = new THREE.SphereGeometry(0.11, 8, 8);
+        const scanGeom = new THREE.SphereGeometry(0.11, 14, 12);
         const scanMat = new THREE.MeshBasicMaterial({
           color: 0xd8f3ff,
           depthTest: false,
@@ -1068,7 +1068,7 @@ export default function QwenChain3D({
     let autoMaxOscillations = 0;
     let kvScanDir: -1 | 1 = -1; // -1: HBM read (tail -> GQA), +1: append write (GQA -> tail)
     let kvScanX = kvStartX + 0.16;
-    let kvBallCurScale = 0.85;
+    let kvBallCurScale = 0.55;
     const KV_READ_SPEED = 7.5; // Constant HBM read bandwidth velocity (world units/sec)
     const KV_WRITE_SPEED = 10.5; // New token KV write-out velocity (world units/sec)
     const kvMat4 = new THREE.Matrix4();
@@ -1202,7 +1202,7 @@ export default function QwenChain3D({
                     autoMaxOscillations = 0;
                     activeBlocks = 1;
                     kvScanX = kvStartX + 0.16;
-                    kvBallCurScale = 0.85;
+                    kvBallCurScale = 0.55;
                     kvScanDir = -1;
                   } else {
                     kvScanDir = -1;
@@ -1217,8 +1217,8 @@ export default function QwenChain3D({
           const span = Math.max(0.001, rightTargetX - gqaRightEdgeX);
           syncU = THREE.MathUtils.clamp((kvScanX - gqaRightEdgeX) / span, 0, 1);
 
-          // Grow GQA scan ball smoothly from 0.85x (4K) up to 1.90x (1M) to reflect larger HBM transfer payload
-          const targetBallScale = 0.85 + ((activeBlocks - 1) / (KV_MAX_BLOCKS - 1)) * 1.05;
+          // Grow GQA scan ball dramatically from 0.55x (4K) up to 2.55x (1M) to reflect larger HBM transfer payload
+          const targetBallScale = 0.55 + ((activeBlocks - 1) / (KV_MAX_BLOCKS - 1)) * 2.0;
           kvBallCurScale = THREE.MathUtils.lerp(kvBallCurScale, targetBallScale, 0.14);
           kvScanBall.scale.set(kvBallCurScale, kvBallCurScale, kvBallCurScale);
           kvScanBall.position.set(kvScanX, gqaY, 0);
