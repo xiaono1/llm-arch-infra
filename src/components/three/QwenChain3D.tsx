@@ -327,42 +327,30 @@ export default function QwenChain3D({
       if (info.kind === 'add') {
         grp.add(new THREE.Mesh(addSphereGeom, fillMat));
       } else if (info.kind === 'mtp') {
-        // Cascaded MTP ×1–3 depth stack (MTP1 solid front + MTP2 & MTP3 stepped translucent plates behind/below!)
+        // Optional single MTP module: semi-translucent body + dashed wireframe outline
+        // clearly communicates "optional inference branch" (not mandatory!)
         const geom = new THREE.BoxGeometry(w, h, d);
         const edgeGeom = new THREE.EdgesGeometry(geom);
-        const edgeMat = new THREE.LineBasicMaterial({ color: 0xf4b49c });
-        disposableGeoms.push(geom, edgeGeom);
-        disposableMats.push(edgeMat);
-
-        // MTP_1 (always active foreground block)
-        grp.add(new THREE.Mesh(geom, fillMat));
-        grp.add(new THREE.LineSegments(edgeGeom, edgeMat));
-
-        // MTP_2 & MTP_3 stepped ghost plates visualizing optional depth 2 & 3 without needing extra UI switches
-        [1, 2].forEach((stepIdx) => {
-          const ghostMat = new THREE.MeshLambertMaterial({
-            color: col,
-            emissive: col,
-            emissiveIntensity: 0.1,
-            transparent: true,
-            opacity: stepIdx === 1 ? 0.48 : 0.24,
-            depthWrite: false,
-          });
-          const ghostEdgeMat = new THREE.LineBasicMaterial({
-            color: 0xd97757,
-            transparent: true,
-            opacity: stepIdx === 1 ? 0.65 : 0.36,
-          });
-          disposableMats.push(ghostMat, ghostEdgeMat);
-
-          const gMesh = new THREE.Mesh(geom, ghostMat);
-          const gEdges = new THREE.LineSegments(edgeGeom, ghostEdgeMat);
-          const offY = -stepIdx * (h * 0.66);
-          const offZ = -stepIdx * 0.26;
-          gMesh.position.set(0, offY, offZ);
-          gEdges.position.set(0, offY, offZ);
-          grp.add(gMesh, gEdges);
+        const optMat = new THREE.MeshLambertMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.14,
+          transparent: true,
+          opacity: 0.36,
+          depthWrite: false,
         });
+        const dashedEdgeMat = new THREE.LineDashedMaterial({
+          color: 0xe8987c,
+          dashSize: 0.14,
+          gapSize: 0.09,
+        });
+        disposableGeoms.push(geom, edgeGeom);
+        disposableMats.push(optMat, dashedEdgeMat);
+
+        grp.add(new THREE.Mesh(geom, optMat));
+        const edgeLines = new THREE.LineSegments(edgeGeom, dashedEdgeMat);
+        edgeLines.computeLineDistances();
+        grp.add(edgeLines);
       } else {
         const geom = new THREE.BoxGeometry(w, h, d);
         const edgeGeom = new THREE.EdgesGeometry(geom);
@@ -397,7 +385,7 @@ export default function QwenChain3D({
 
         const isMtp = info.kind === 'mtp';
         const labelX = isMtp
-          ? w / 2 + built.sprite.scale.x / 2 + 0.36
+          ? w / 2 + built.sprite.scale.x / 2 + 1.05
           : -(w / 2 + built.sprite.scale.x / 2 + 0.44);
 
         built.sprite.position.set(labelX, 0, 0);
@@ -405,8 +393,8 @@ export default function QwenChain3D({
         pickables.push(built.sprite);
         grp.add(built.sprite);
 
-        const tickStart = isMtp ? w / 2 : -w / 2;
-        const tickEnd = isMtp ? tickStart + 0.3 : tickStart - 0.4;
+        const tickStart = isMtp ? w / 2 + 0.72 : -w / 2;
+        const tickEnd = isMtp ? tickStart + 0.28 : tickStart - 0.4;
         const tickGeom = new THREE.BufferGeometry().setFromPoints([
           new THREE.Vector3(tickStart, 0, 0),
           new THREE.Vector3(tickEnd, 0, 0),
@@ -481,7 +469,18 @@ export default function QwenChain3D({
         const start = new THREE.Vector3(pA.x - src.size[0] / 2, pA.y, pA.z);
         const end = new THREE.Vector3(pB.x + tgt.size[0] / 2, pB.y, pB.z);
         curve = new THREE.LineCurve3(start, end);
-      } else if (Math.abs(pA.x - pB.x) > 0.5) {
+      } else if (edge.kind === 'chain') {
+        // Sequential recursive ×k self-chain loop on the right of MTP (h_t -> h_t^1 -> ... -> h_t^k)
+        const rx = pA.x + src.size[0] / 2;
+        const start = new THREE.Vector3(rx, pA.y - src.size[1] * 0.32, pA.z);
+        const end = new THREE.Vector3(rx, pA.y + src.size[1] * 0.32, pA.z);
+        curve = new THREE.CubicBezierCurve3(
+          start,
+          new THREE.Vector3(rx + 0.95, start.y - 0.38, pA.z),
+          new THREE.Vector3(rx + 0.95, end.y + 0.38, pA.z),
+          end
+        );
+      } else if (edge.kind === 'optional' || Math.abs(pA.x - pB.x) > 0.5) {
         const start = new THREE.Vector3(pA.x + src.size[0] / 2, pA.y, pA.z);
         const end = new THREE.Vector3(pB.x, pB.y + tgt.size[1] / 2, pB.z);
         curve = new THREE.QuadraticBezierCurve3(
@@ -500,6 +499,8 @@ export default function QwenChain3D({
           ? 0xb591df
           : edge.kind === 'reuse'
           ? 0xe8b866
+          : edge.kind === 'optional' || edge.kind === 'chain'
+          ? 0xd97757
           : 0x5bb3d1;
 
       // Pre-bake LUT once (used for both batched LineSegments AND zero-cost particle animation)
@@ -511,7 +512,7 @@ export default function QwenChain3D({
         coords[s * 3 + 2] = sampled[s].z;
       }
 
-      if (edge.kind === 'reuse') {
+      if (edge.kind === 'reuse' || edge.kind === 'optional' || edge.kind === 'chain') {
         const lineGeom = new THREE.BufferGeometry().setFromPoints(sampled);
         const lineMat = new THREE.LineDashedMaterial({
           color: hex,
@@ -546,10 +547,16 @@ export default function QwenChain3D({
 
       const isMain = edge.kind === 'data';
       const pColor = new THREE.Color(
-        isMain ? 0xbef2ff : edge.kind === 'reuse' ? 0xf5d08a : 0xd6b4fc
+        isMain
+          ? 0xbef2ff
+          : edge.kind === 'reuse'
+          ? 0xf5d08a
+          : edge.kind === 'optional' || edge.kind === 'chain'
+          ? 0xf09d7e
+          : 0xd6b4fc
       );
       const pScale = isMain ? 1.38 : 0.85;
-      const pSpeed = isMain ? 0.56 : 0.32;
+      const pSpeed = isMain ? 0.56 : edge.kind === 'chain' ? 0.42 : 0.32;
       particles.push({
         coords,
         phase: (idx * 0.23) % 1,

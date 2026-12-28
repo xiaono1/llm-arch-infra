@@ -22,7 +22,7 @@ export interface ChainNodeInfo {
 export interface ChainEdgeInfo {
   from: string;
   to: string;
-  kind: 'data' | 'residual' | 'reuse';
+  kind: 'data' | 'residual' | 'reuse' | 'optional' | 'chain';
   arcOutX?: number;
 }
 
@@ -579,24 +579,25 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
   const mtpSize = getSize('mtp', 0.55);
   const mtpNode: ChainNodeInfo = {
     id: 'mtp',
-    title: 'MTP ×1–3 串行投机解码分支 (共享 LM Head)',
-    label: 'MTP ×1–3',
-    paramSubLabel: '~0.55B/层',
+    title: 'MTP 串行投机解码旁路（推理可选 · 链式展开 ×k 步）',
+    label: 'MTP (可选·×k)',
+    paramSubLabel: '~0.55B',
     kind: 'mtp',
     paramsB: 0.55,
-    paramsText: '可选 1–3 层 (每层 ~0.55B)',
+    paramsText: '1 层权重 (~0.55B) · 推理可递归串行 k 步',
     pos: [scaleByParams ? 3.25 : 2.95, lmHead.pos[1], 0],
     size: mtpSize,
     color: '#D97757',
-    inShape: 'hₜ → MTP₁ → MTP₂ → MTP₃',
-    outShape: '逐级预测 xₜ₊₂, xₜ₊₃, xₜ₊₄ (共享 LM Head)',
+    inShape: 'hₜ → hₜ¹ → … → hₜᵏ (串行链式)',
+    outShape: '逐级预测 xₜ₊₂ … xₜ₊ₖ₊₁ (共享 LM Head)',
     summary:
-      '阶梯叠片表示可扩展的 1–3 层串行 MTP：MTP₁ 接收主干 hₜ 与 Emb(xₜ₊₁) 输出 hₜ¹（经共享 LM Head 预测 xₜ₊₂），并可继续串联 MTP₂/MTP₃ 依次草拟 xₜ₊₃、xₜ₊₄。HF transformers 默认忽略 mtp.*（见 L1917），生产推理时由 vLLM/SGLang 加载。',
+      '虚线表示推理阶段完全可选（标准自回归推理可关闭；vLLM/SGLang 开启投机解码时启用）。各步之间是严格串行链状关系而非并行，且不限于 3 步——Qwen3.5 权重内置 1 层 MTP 模块（mtp_num_hidden_layers=1），推理引擎按需沿右侧虚线自环递归串联 k 步（k=1,2,3…）并复用主干 LM Head。',
     codeRange: RANGES.mtp,
     upstreamLine: 1917,
   };
   nodes.push(mtpNode);
-  edges.push({ from: finalNorm.id, to: mtpNode.id, kind: 'data' });
+  edges.push({ from: finalNorm.id, to: mtpNode.id, kind: 'optional' });
+  edges.push({ from: mtpNode.id, to: mtpNode.id, kind: 'chain' });
   edges.push({ from: mtpNode.id, to: lmHead.id, kind: 'reuse' });
 
   return { nodes, edges, groups, outerRepeat };
@@ -611,5 +612,5 @@ export const TENSOR_JOURNEY = [
   { nodeId: 'b0-moe', label: 'MoE 512E→4096', color: '#E38C5C' },
   { nodeId: 'b3-mix', label: '1× GQA KV[2×S×256]', color: '#7EA8E8' },
   { nodeId: 'lm-head', label: 'LM Head · 248320', color: '#E8B866' },
-  { nodeId: 'mtp', label: 'MTP ×1–3', color: '#D97757' },
+  { nodeId: 'mtp', label: 'MTP (可选·×k)', color: '#D97757' },
 ];
