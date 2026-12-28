@@ -36,7 +36,7 @@ export function ArchitectureLab3D() {
               <span>3D Architecture View</span>
             </div>
             <h2 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-[#F4F1EA]">
-              Qwen3.5-397B-A17B 3D 纵链结构图
+              Qwen3.5-397B-A17B 3D 结构图
             </h2>
           </div>
 
@@ -128,7 +128,7 @@ export function ArchitectureLab3D() {
               <Suspense
                 fallback={
                   <div className="h-[580px] sm:h-[640px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
-                    正在加载 3D 纵链结构图...
+                    正在加载 3D 结构图...
                   </div>
                 }
               >
