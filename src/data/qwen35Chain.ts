@@ -434,12 +434,13 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       codeRange: RANGES.residual,
       upstreamLine: 1076,
     }, 0.42);
+    // Pre-Norm Residual: branches strictly BEFORE input_layernorm (from previous layer output!) -> Add node a1
     edges.push({ from: mix.id, to: a1.id, kind: 'data' });
     edges.push({
-      from: n1.id,
+      from: prevId,
       to: a1.id,
       kind: 'residual',
-      arcOutX: scaleByParams ? 1.55 : 1.85,
+      arcOutX: scaleByParams ? 1.7 : 1.95,
     });
 
     const n2 = pushNode({
@@ -494,12 +495,13 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       codeRange: RANGES.residual,
       upstreamLine: 1086,
     }, 0.42);
+    // Pre-Norm MoE Residual: branches strictly BEFORE post_attention_layernorm (from a1!) -> Add node a2
     edges.push({ from: moe.id, to: a2.id, kind: 'data' });
     edges.push({
-      from: n2.id,
+      from: a1.id,
       to: a2.id,
       kind: 'residual',
-      arcOutX: scaleByParams ? 2.85 : 1.95,
+      arcOutX: scaleByParams ? 2.95 : 2.05,
     });
 
     groups.push({
@@ -577,19 +579,19 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
   const mtpSize = getSize('mtp', 0.55);
   const mtpNode: ChainNodeInfo = {
     id: 'mtp',
-    title: 'MTP 投机解码分支 (checkpoint mtp.* 权重)',
-    label: 'MTP',
-    paramSubLabel: '~0.55B',
+    title: 'MTP ×1–3 串行投机解码分支 (共享 LM Head)',
+    label: 'MTP ×1–3',
+    paramSubLabel: '~0.55B/层',
     kind: 'mtp',
     paramsB: 0.55,
-    paramsText: '~0.55B',
+    paramsText: '可选 1–3 层 (每层 ~0.55B)',
     pos: [scaleByParams ? 3.25 : 2.95, lmHead.pos[1], 0],
     size: mtpSize,
     color: '#D97757',
-    inShape: 'Concat[hₜ, Emb(xₜ₊₁)] [B,1,8192]',
-    outShape: '[B, 1, 4096] → Shared LM Head',
+    inShape: 'hₜ → MTP₁ → MTP₂ → MTP₃',
+    outShape: '逐级预测 xₜ₊₂, xₜ₊₃, xₜ₊₄ (共享 LM Head)',
     summary:
-      '注意一个真实工程细节：HF transformers 的 Qwen3_5MoeForCausalLM 默认忽略 mtp.* 权重（见代码 L1917），实际部署时由 vLLM / SGLang 加载用于投机解码。',
+      '阶梯叠片表示可扩展的 1–3 层串行 MTP：MTP₁ 接收主干 hₜ 与 Emb(xₜ₊₁) 输出 hₜ¹（经共享 LM Head 预测 xₜ₊₂），并可继续串联 MTP₂/MTP₃ 依次草拟 xₜ₊₃、xₜ₊₄。HF transformers 默认忽略 mtp.*（见 L1917），生产推理时由 vLLM/SGLang 加载。',
     codeRange: RANGES.mtp,
     upstreamLine: 1917,
   };
@@ -609,5 +611,5 @@ export const TENSOR_JOURNEY = [
   { nodeId: 'b0-moe', label: 'MoE 512E→4096', color: '#E38C5C' },
   { nodeId: 'b3-mix', label: '1× GQA KV[2×S×256]', color: '#7EA8E8' },
   { nodeId: 'lm-head', label: 'LM Head · 248320', color: '#E8B866' },
-  { nodeId: 'mtp', label: 'MTP (vLLM/SGLang)', color: '#D97757' },
+  { nodeId: 'mtp', label: 'MTP ×1–3', color: '#D97757' },
 ];

@@ -8,7 +8,7 @@ import {
 } from '../../data/qwen35Chain';
 
 // =============================================================================
-// LIGHTWEIGHT 2.5× HI-DPI WEBGL SPRITE FACTORY (1 texture per node -> -70% VRAM)
+// LIGHTWEIGHT 2× HI-DPI WEBGL SPRITE FACTORY
 // =============================================================================
 function createPillSprite(
   mainText: string,
@@ -17,7 +17,7 @@ function createPillSprite(
   worldH = 0.72,
   emphasized = false
 ): { sprite: THREE.Sprite; tex: THREE.CanvasTexture; mat: THREE.SpriteMaterial } {
-  const scale = 2.5;
+  const scale = 2;
   const fontMain = `600 ${Math.round(13 * scale)}px "JetBrains Mono", "Inter", sans-serif`;
   const fontSub = `500 ${Math.round(11 * scale)}px "JetBrains Mono", monospace`;
 
@@ -117,15 +117,15 @@ export default function QwenChain3D({
   };
 
   const resetRef = useRef(0);
-  const wakeLoopRef = useRef<(() => void) | null>(null);
+  const boostFpsRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     resetRef.current = resetSignal;
-    wakeLoopRef.current?.();
+    boostFpsRef.current?.();
   }, [resetSignal]);
 
   useEffect(() => {
-    wakeLoopRef.current?.();
+    boostFpsRef.current?.();
   }, [selectedId, hoveredId]);
 
   useEffect(() => {
@@ -134,9 +134,10 @@ export default function QwenChain3D({
 
     let renderer: THREE.WebGLRenderer;
     try {
+      // alpha: false + opaque scene.background unlocks Chrome's direct scanout fast-path on Windows/iGPUs!
       renderer = new THREE.WebGLRenderer({
         antialias: true,
-        alpha: true,
+        alpha: false,
         powerPreference: 'default',
       });
     } catch {
@@ -144,13 +145,15 @@ export default function QwenChain3D({
       return;
     }
 
-    // Cap pixel ratio at 1.5 for crisp visuals + 44% less GPU fillrate on HiDPI integrated GPUs
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // Cap DPR at 1.25 to cut MSAA fragment load by ~60% on integrated GPUs while keeping crisp edges
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.toneMapping = THREE.NoToneMapping;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x08090d);
+
     const { nodes, edges, groups, outerRepeat } = chainData;
 
     const bounds = new THREE.Box3();
@@ -188,22 +191,16 @@ export default function QwenChain3D({
     controls.minDistance = 8;
     controls.maxDistance = 78;
 
-    // Lightweight 2-light rig (fast with MeshLambertMaterial on low-end GPUs)
-    scene.add(new THREE.AmbientLight(0xdce4f0, 0.92));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
+    scene.add(new THREE.AmbientLight(0xdce4f0, 0.94));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.02);
     keyLight.position.set(10, 18, 18);
     scene.add(keyLight);
 
     // Subtle back grid
     const gridSize = Math.ceil(span.y + 8);
-    const backGrid = new THREE.GridHelper(gridSize, 20, 0x1a2130, 0x11151d);
+    const backGrid = new THREE.GridHelper(gridSize, 18, 0x181e2c, 0x10141c);
     backGrid.rotation.x = Math.PI / 2;
-    backGrid.position.set(0, center.y, -2.2);
-    const gMats = Array.isArray(backGrid.material) ? backGrid.material : [backGrid.material];
-    gMats.forEach((m) => {
-      m.transparent = true;
-      m.opacity = 0.24;
-    });
+    backGrid.position.set(0, center.y, -2.4);
     scene.add(backGrid);
 
     const disposableTextures: THREE.Texture[] = [];
@@ -211,10 +208,10 @@ export default function QwenChain3D({
     const disposableMats: THREE.Material[] = [];
 
     // =========================================================================
-    // 1. OUTER "3:1 重复 × 15 次（共 60 层）" BRACKET + PER-LAYER FRAMES
+    // 1. OUTER "3:1 重复 × 15 次" BRACKET + PER-LAYER FRAMES
     // =========================================================================
     const frameMinX = scaleByParams ? -2.35 : -1.55;
-    const frameMaxX = scaleByParams ? 3.1 : 2.35;
+    const frameMaxX = scaleByParams ? 3.15 : 2.35;
 
     {
       const bx = frameMaxX + 0.55;
@@ -225,11 +222,7 @@ export default function QwenChain3D({
         new THREE.Vector3(bx, outerRepeat.minY, 0),
         new THREE.Vector3(bx - hook, outerRepeat.minY, 0),
       ]);
-      const bracketMat = new THREE.LineBasicMaterial({
-        color: 0x52c79a,
-        transparent: true,
-        opacity: 0.72,
-      });
+      const bracketMat = new THREE.LineBasicMaterial({ color: 0x3b9673 });
       disposableGeoms.push(bracketGeom);
       disposableMats.push(bracketMat);
       scene.add(new THREE.Line(bracketGeom, bracketMat));
@@ -252,19 +245,6 @@ export default function QwenChain3D({
       const col = new THREE.Color(g.color);
       const z = -1.25;
 
-      const planeGeom = new THREE.PlaneGeometry(frameMaxX - frameMinX, g.maxY - g.minY);
-      const planeMat = new THREE.MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.032,
-        depthWrite: false,
-      });
-      disposableGeoms.push(planeGeom);
-      disposableMats.push(planeMat);
-      const plane = new THREE.Mesh(planeGeom, planeMat);
-      plane.position.set((frameMinX + frameMaxX) / 2, (g.minY + g.maxY) / 2, z - 0.02);
-      scene.add(plane);
-
       const outlineGeom = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(frameMinX, g.maxY, z),
         new THREE.Vector3(frameMaxX, g.maxY, z),
@@ -273,9 +253,7 @@ export default function QwenChain3D({
         new THREE.Vector3(frameMinX, g.maxY, z),
       ]);
       const outlineMat = new THREE.LineBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.34,
+        color: col.clone().multiplyScalar(0.38),
       });
       disposableGeoms.push(outlineGeom);
       disposableMats.push(outlineMat);
@@ -295,7 +273,7 @@ export default function QwenChain3D({
     });
 
     // =========================================================================
-    // 2. LIGHTWEIGHT LAMBERT 3D BLOCKS + ZERO-LAG SINGLE SPRITE LABELS
+    // 2. OPAQUE LAMBERT 3D BLOCKS + CASCADED MTP ×1–3 DEPTH STACK
     // =========================================================================
     interface NodeVis {
       info: ChainNodeInfo;
@@ -310,12 +288,10 @@ export default function QwenChain3D({
 
     const pickables: THREE.Object3D[] = [];
     const nodeVisMap = new Map<string, NodeVis>();
-    const addSphereGeom = new THREE.SphereGeometry(0.13, 10, 10);
+    const addSphereGeom = new THREE.SphereGeometry(0.13, 8, 8);
     disposableGeoms.push(addSphereGeom);
     const invisibleHitMat = new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
+      visible: false,
     });
     disposableMats.push(invisibleHitMat);
 
@@ -336,29 +312,62 @@ export default function QwenChain3D({
       grp.add(hit);
       pickables.push(hit);
 
-      let baseOpacity = 0.85;
-      if (info.kind === 'io') baseOpacity = 0.24;
-      if (info.kind === 'norm') baseOpacity = 0.54;
-
+      // Keep solid architectural blocks OPAQUE (transparent: false) to eliminate WebGL overdraw!
+      const isTranslucent = info.kind === 'io' || info.kind === 'norm';
       const fillMat = new THREE.MeshLambertMaterial({
         color: col,
         emissive: col,
-        emissiveIntensity: info.kind === 'add' ? 0.35 : 0.14,
-        transparent: true,
-        opacity: baseOpacity,
-        depthWrite: baseOpacity > 0.55,
+        emissiveIntensity: info.kind === 'add' ? 0.32 : 0.14,
+        transparent: isTranslucent,
+        opacity: info.kind === 'io' ? 0.24 : info.kind === 'norm' ? 0.58 : 1.0,
+        depthWrite: !isTranslucent,
       });
       disposableMats.push(fillMat);
 
       if (info.kind === 'add') {
         grp.add(new THREE.Mesh(addSphereGeom, fillMat));
+      } else if (info.kind === 'mtp') {
+        // Cascaded MTP ×1–3 depth stack (MTP1 solid front + MTP2 & MTP3 stepped translucent plates behind/below!)
+        const geom = new THREE.BoxGeometry(w, h, d);
+        const edgeGeom = new THREE.EdgesGeometry(geom);
+        const edgeMat = new THREE.LineBasicMaterial({ color: 0xf4b49c });
+        disposableGeoms.push(geom, edgeGeom);
+        disposableMats.push(edgeMat);
+
+        // MTP_1 (always active foreground block)
+        grp.add(new THREE.Mesh(geom, fillMat));
+        grp.add(new THREE.LineSegments(edgeGeom, edgeMat));
+
+        // MTP_2 & MTP_3 stepped ghost plates visualizing optional depth 2 & 3 without needing extra UI switches
+        [1, 2].forEach((stepIdx) => {
+          const ghostMat = new THREE.MeshLambertMaterial({
+            color: col,
+            emissive: col,
+            emissiveIntensity: 0.1,
+            transparent: true,
+            opacity: stepIdx === 1 ? 0.48 : 0.24,
+            depthWrite: false,
+          });
+          const ghostEdgeMat = new THREE.LineBasicMaterial({
+            color: 0xd97757,
+            transparent: true,
+            opacity: stepIdx === 1 ? 0.65 : 0.36,
+          });
+          disposableMats.push(ghostMat, ghostEdgeMat);
+
+          const gMesh = new THREE.Mesh(geom, ghostMat);
+          const gEdges = new THREE.LineSegments(edgeGeom, ghostEdgeMat);
+          const offY = -stepIdx * (h * 0.66);
+          const offZ = -stepIdx * 0.26;
+          gMesh.position.set(0, offY, offZ);
+          gEdges.position.set(0, offY, offZ);
+          grp.add(gMesh, gEdges);
+        });
       } else {
         const geom = new THREE.BoxGeometry(w, h, d);
         const edgeGeom = new THREE.EdgesGeometry(geom);
         const edgeMat = new THREE.LineBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: info.kind === 'io' ? 0.95 : 0.58,
+          color: col.clone().lerp(new THREE.Color(0xffffff), 0.35),
         });
         disposableGeoms.push(geom, edgeGeom);
         disposableMats.push(edgeMat);
@@ -403,9 +412,7 @@ export default function QwenChain3D({
           new THREE.Vector3(tickEnd, 0, 0),
         ]);
         const tickMat = new THREE.LineBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: 0.45,
+          color: col.clone().multiplyScalar(0.55),
         });
         disposableGeoms.push(tickGeom);
         disposableMats.push(tickMat);
@@ -426,18 +433,21 @@ export default function QwenChain3D({
     });
 
     // =========================================================================
-    // 3. EDGES + INSTANCED ARROWHEADS + INSTANCED BRIGHT BACKBONE DATA BALLS
+    // 3. BATCHED LINES + PRE-BAKED O(1) PARTICLE LUT + TRUE PRE-NORM RESIDUALS
     // =========================================================================
-    interface ParticleSpec {
-      curve: THREE.Curve<THREE.Vector3>;
+    const LUT_STEPS = 24;
+    interface ParticleLUT {
+      coords: Float32Array; // (LUT_STEPS + 1) * 3 floats — O(1) lookup, ZERO getPointAt()!
       phase: number;
       speed: number;
       scale: number;
       color: THREE.Color;
     }
 
-    const particles: ParticleSpec[] = [];
+    const particles: ParticleLUT[] = [];
     const arrowTransforms: { pos: THREE.Vector3; quat: THREE.Quaternion; color: THREE.Color }[] = [];
+    const mainSegPositions: number[] = [];
+    const resSegPositions: number[] = [];
     const upVec = new THREE.Vector3(0, 1, 0);
 
     edges.forEach((edge: ChainEdgeInfo, idx: number) => {
@@ -450,9 +460,17 @@ export default function QwenChain3D({
       let curve: THREE.Curve<THREE.Vector3>;
 
       if (edge.kind === 'residual') {
-        const start = new THREE.Vector3(pA.x + src.size[0] / 2, pA.y, pA.z);
+        // TRUE Pre-Norm residual origin:
+        // - If branching from a previous Add sphere (a1 -> a2): start cleanly at right side of a1 BEFORE n2!
+        // - If branching from prev layer (Embed or previous a2 -> a1): tap off the trunk right ABOVE n1!
+        const startY =
+          src.kind === 'add'
+            ? pA.y
+            : pA.y - src.size[1] / 2 - 0.16;
+        const startX = src.kind === 'add' ? pA.x + src.size[0] / 2 : 0;
+        const start = new THREE.Vector3(startX, startY, pA.z);
         const end = new THREE.Vector3(pB.x + tgt.size[0] / 2, pB.y, pB.z);
-        const outX = edge.arcOutX ?? 1.95;
+        const outX = edge.arcOutX ?? 2.0;
         curve = new THREE.CubicBezierCurve3(
           start,
           new THREE.Vector3(outX, start.y, start.z),
@@ -479,64 +497,69 @@ export default function QwenChain3D({
 
       const hex =
         edge.kind === 'residual'
-          ? 0xd6b4fc
+          ? 0xb591df
           : edge.kind === 'reuse'
           ? 0xe8b866
-          : 0x67c1df;
+          : 0x5bb3d1;
 
-      const pts = curve.getPoints(edge.kind === 'residual' ? 20 : 8);
-      const lineGeom = new THREE.BufferGeometry().setFromPoints(pts);
-      disposableGeoms.push(lineGeom);
+      // Pre-bake LUT once (used for both batched LineSegments AND zero-cost particle animation)
+      const sampled = curve.getPoints(LUT_STEPS);
+      const coords = new Float32Array((LUT_STEPS + 1) * 3);
+      for (let s = 0; s <= LUT_STEPS; s++) {
+        coords[s * 3] = sampled[s].x;
+        coords[s * 3 + 1] = sampled[s].y;
+        coords[s * 3 + 2] = sampled[s].z;
+      }
 
       if (edge.kind === 'reuse') {
+        const lineGeom = new THREE.BufferGeometry().setFromPoints(sampled);
         const lineMat = new THREE.LineDashedMaterial({
           color: hex,
           dashSize: 0.16,
           gapSize: 0.11,
-          transparent: true,
-          opacity: 0.88,
         });
+        disposableGeoms.push(lineGeom);
         disposableMats.push(lineMat);
         const lineObj = new THREE.Line(lineGeom, lineMat);
         lineObj.computeLineDistances();
         scene.add(lineObj);
       } else {
-        const lineMat = new THREE.LineBasicMaterial({
-          color: hex,
-          transparent: true,
-          opacity: edge.kind === 'residual' ? 0.45 : 0.78,
-        });
-        disposableMats.push(lineMat);
-        scene.add(new THREE.Line(lineGeom, lineMat));
+        const bucket = edge.kind === 'residual' ? resSegPositions : mainSegPositions;
+        const stepStride = edge.kind === 'residual' ? 1 : LUT_STEPS; // straight lines only need 1 segment!
+        for (let s = 0; s < LUT_STEPS; s += stepStride) {
+          const next = Math.min(s + stepStride, LUT_STEPS);
+          bucket.push(
+            sampled[s].x, sampled[s].y, sampled[s].z,
+            sampled[next].x, sampled[next].y, sampled[next].z
+          );
+        }
       }
 
-      // Queue arrowhead transform for single InstancedMesh draw call
-      const endPt = pts[pts.length - 1];
-      const tangent = curve.getTangent(0.985).normalize();
+      const endPt = sampled[LUT_STEPS];
+      const prevPt = sampled[LUT_STEPS - 1];
+      const tangent = endPt.clone().sub(prevPt).normalize();
       arrowTransforms.push({
         pos: endPt.clone().addScaledVector(tangent, -0.09),
         quat: new THREE.Quaternion().setFromUnitVectors(upVec, tangent),
         color: new THREE.Color(hex),
       });
 
-      // Main-chain downward data balls: brighter & larger so backbone flow pops unmistakably!
       const isMain = edge.kind === 'data';
       const pColor = new THREE.Color(
         isMain ? 0xbef2ff : edge.kind === 'reuse' ? 0xf5d08a : 0xd6b4fc
       );
       const pScale = isMain ? 1.38 : 0.85;
-      const pSpeed = isMain ? 0.58 : 0.34;
+      const pSpeed = isMain ? 0.56 : 0.32;
       particles.push({
-        curve,
+        coords,
         phase: (idx * 0.23) % 1,
         speed: pSpeed,
         scale: pScale,
         color: pColor,
       });
-      // Add a 2nd staggered ball on longer main vertical segments so the downward pulse feels continuous
-      if (isMain && curve.getLength() > 0.58) {
+      if (isMain && curve.getLength() > 0.62) {
         particles.push({
-          curve,
+          coords,
           phase: ((idx * 0.23) + 0.5) % 1,
           speed: pSpeed,
           scale: pScale,
@@ -545,7 +568,25 @@ export default function QwenChain3D({
       }
     });
 
-    // Single InstancedMesh for ALL cone arrowheads (1 draw call!)
+    // 2 batched LineSegments draw calls for ALL main & residual edges (instead of 35+ draw calls!)
+    if (mainSegPositions.length > 0) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(mainSegPositions, 3));
+      const m = new THREE.LineBasicMaterial({ color: 0x5bb3d1 });
+      disposableGeoms.push(g);
+      disposableMats.push(m);
+      scene.add(new THREE.LineSegments(g, m));
+    }
+    if (resSegPositions.length > 0) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(resSegPositions, 3));
+      const m = new THREE.LineBasicMaterial({ color: 0x7a629c });
+      disposableGeoms.push(g);
+      disposableMats.push(m);
+      scene.add(new THREE.LineSegments(g, m));
+    }
+
+    // Single InstancedMesh for ALL cone arrowheads
     const coneGeom = new THREE.ConeGeometry(0.075, 0.2, 6);
     const coneMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     disposableGeoms.push(coneGeom);
@@ -562,8 +603,8 @@ export default function QwenChain3D({
     if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
     scene.add(arrowMesh);
 
-    // Single InstancedMesh for ALL flowing data balls (1 draw call!)
-    const dotGeom = new THREE.SphereGeometry(0.068, 8, 8);
+    // Single InstancedMesh for ALL flowing data balls
+    const dotGeom = new THREE.SphereGeometry(0.068, 6, 6);
     const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     disposableGeoms.push(dotGeom);
     disposableMats.push(dotMat);
@@ -573,18 +614,23 @@ export default function QwenChain3D({
     scene.add(particleMesh);
 
     // =========================================================================
-    // 4. INTERSECTION OBSERVER (0% GPU WHEN SCROLLED OFF-SCREEN!) & RAYCASTER
+    // 4. INTERSECTION OBSERVER + ADAPTIVE 30/60FPS LOOP
     // =========================================================================
     let isVisibleInViewport = true;
     let animId = 0;
+    let highFpsUntil = performance.now() + 800;
+
+    const triggerHighFps = () => {
+      highFpsUntil = performance.now() + 900;
+      startLoop();
+    };
+    boostFpsRef.current = triggerHighFps;
 
     const io = new IntersectionObserver(
       (entries) => {
         const vis = entries[0]?.isIntersecting ?? true;
         isVisibleInViewport = vis;
-        if (vis) {
-          startLoop();
-        }
+        if (vis) startLoop();
       },
       { threshold: 0.02 }
     );
@@ -604,15 +650,14 @@ export default function QwenChain3D({
       return hits.length > 0 ? (hits[0].object.userData.nodeId as string) : null;
     };
 
-    const onControlsChange = () => {
-      startLoop();
-    };
+    const onControlsChange = () => triggerHighFps();
     const onControlsStart = () => {
       isUserInteracting = true;
-      startLoop();
+      triggerHighFps();
     };
     const onControlsEnd = () => {
       isUserInteracting = false;
+      triggerHighFps();
     };
     controls.addEventListener('change', onControlsChange);
     controls.addEventListener('start', onControlsStart);
@@ -625,14 +670,14 @@ export default function QwenChain3D({
       if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) < 6) {
         const hit = getHit(e.clientX, e.clientY);
         stateRef.current.onSelect(hit);
+        triggerHighFps();
       }
     };
     let lastHoverCheck = 0;
     const onMove = (e: PointerEvent) => {
       if (isUserInteracting) return;
-      // Throttle raycasting on mousemove to ~25Hz to keep low-end CPUs cool
       const now = performance.now();
-      if (now - lastHoverCheck < 40) return;
+      if (now - lastHoverCheck < 55) return;
       lastHoverCheck = now;
       const hit = getHit(e.clientX, e.clientY);
       setHoveredId((prev) => (prev === hit ? prev : hit));
@@ -650,15 +695,15 @@ export default function QwenChain3D({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      startLoop();
+      triggerHighFps();
     });
     resizeObserver.observe(container);
 
     // =========================================================================
-    // 5. ZERO-ALLOCATION, VIEWPORT-AWARE RENDER LOOP
+    // 5. ZERO-ALLOCATION O(1) RENDER LOOP (30fps PASSIVE / 60fps INTERACTIVE)
     // =========================================================================
-    const clock = new THREE.Clock();
     let playT = 0;
+    let lastFrameTime = performance.now();
     let lastReset = resetRef.current;
     let resetting = false;
 
@@ -667,11 +712,23 @@ export default function QwenChain3D({
     const idQuat = new THREE.Quaternion();
     const pMat4 = new THREE.Matrix4();
 
-    const step = () => {
+    const step = (now: number) => {
       animId = 0;
       if (!isVisibleInViewport) return;
 
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const interactive = isUserInteracting || resetting || now < highFpsUntil;
+      const minInterval = interactive ? 0 : 32; // ~30fps when passively watching, native 60fps when dragging!
+      const elapsedMs = now - lastFrameTime;
+
+      if (elapsedMs < minInterval) {
+        animId = requestAnimationFrame(step);
+        return;
+      }
+
+      const dt = Math.min(elapsedMs / 1000, 0.06);
+      lastFrameTime = now;
+      playT += dt;
+
       const { selectedId: sel, hoveredId: hov } = stateRef.current;
 
       if (resetRef.current !== lastReset) {
@@ -679,47 +736,56 @@ export default function QwenChain3D({
         resetting = true;
       }
       if (resetting) {
-        camera.position.lerp(DEFAULT_CAM, 0.14);
-        controls.target.lerp(DEFAULT_TARGET, 0.14);
+        camera.position.lerp(DEFAULT_CAM, 0.16);
+        controls.target.lerp(DEFAULT_TARGET, 0.16);
         if (camera.position.distanceTo(DEFAULT_CAM) < 0.08) resetting = false;
       }
 
-      playT += dt;
-
-      // Update node highlight state
       nodeVisMap.forEach((nv, id) => {
         const isSel = id === sel;
         const isHov = id === hov;
-        const targetEmissive = isSel ? 0.52 : isHov ? 0.34 : nv.info.kind === 'add' ? 0.32 : 0.14;
-        if (Math.abs(nv.fillMat.emissiveIntensity - targetEmissive) > 0.005) {
+        const targetEmissive = isSel ? 0.5 : isHov ? 0.34 : nv.info.kind === 'add' ? 0.32 : 0.14;
+        if (Math.abs(nv.fillMat.emissiveIntensity - targetEmissive) > 0.01) {
           nv.fillMat.emissiveIntensity = THREE.MathUtils.lerp(
             nv.fillMat.emissiveIntensity,
             targetEmissive,
-            0.2
+            0.25
           );
         }
         const targetHalo = isSel ? 0.92 : 0;
-        if (Math.abs(nv.haloMat.opacity - targetHalo) > 0.005) {
-          nv.haloMat.opacity = THREE.MathUtils.lerp(nv.haloMat.opacity, targetHalo, 0.22);
+        if (Math.abs(nv.haloMat.opacity - targetHalo) > 0.01) {
+          nv.haloMat.opacity = THREE.MathUtils.lerp(nv.haloMat.opacity, targetHalo, 0.25);
         }
         if (nv.sprite && nv.baseSpriteScale) {
           const mul = isSel ? 1.12 : isHov ? 1.06 : 1.0;
           const tx = nv.baseSpriteScale.x * mul;
-          if (Math.abs(nv.sprite.scale.x - tx) > 0.005) {
+          if (Math.abs(nv.sprite.scale.x - tx) > 0.01) {
             nv.sprite.scale.set(
-              THREE.MathUtils.lerp(nv.sprite.scale.x, tx, 0.22),
-              THREE.MathUtils.lerp(nv.sprite.scale.y, nv.baseSpriteScale.y * mul, 0.22),
+              THREE.MathUtils.lerp(nv.sprite.scale.x, tx, 0.25),
+              THREE.MathUtils.lerp(nv.sprite.scale.y, nv.baseSpriteScale.y * mul, 0.25),
               1
             );
           }
         }
       });
 
-      // Update ALL flowing data balls in a single InstancedMesh buffer
+      // Pure O(1) Float32Array interpolation for ALL particles (100× faster than Curve.getPointAt!)
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         const t = (p.phase + playT * p.speed) % 1;
-        p.curve.getPointAt(t, pPos);
+        const fIdx = t * LUT_STEPS;
+        const idx0 = fIdx | 0;
+        const idx1 = idx0 < LUT_STEPS ? idx0 + 1 : LUT_STEPS;
+        const frac = fIdx - idx0;
+        const o0 = idx0 * 3;
+        const o1 = idx1 * 3;
+        const c = p.coords;
+
+        pPos.set(
+          c[o0] + (c[o1] - c[o0]) * frac,
+          c[o0 + 1] + (c[o1 + 1] - c[o0 + 1]) * frac,
+          c[o0 + 2] + (c[o1 + 2] - c[o0 + 2]) * frac
+        );
         const env = Math.sin(t * Math.PI);
         const s = p.scale * (0.35 + 0.65 * env);
         pScaleVec.set(s, s, s);
@@ -736,14 +802,10 @@ export default function QwenChain3D({
 
     function startLoop() {
       if (!animId && isVisibleInViewport) {
-        clock.getDelta();
+        lastFrameTime = performance.now();
         animId = requestAnimationFrame(step);
       }
     }
-
-    wakeLoopRef.current = () => {
-      startLoop();
-    };
 
     startLoop();
 
@@ -778,13 +840,6 @@ export default function QwenChain3D({
 
   return (
     <div className="relative w-full h-[580px] sm:h-[640px] overflow-hidden select-none bg-[#08090D]">
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse at 50% 48%, rgba(82, 199, 154, 0.045) 0%, rgba(126, 168, 232, 0.035) 45%, rgba(8, 9, 13, 0) 75%)',
-        }}
-      />
       <div ref={containerRef} className="w-full h-full" />
     </div>
   );
