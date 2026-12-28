@@ -251,7 +251,7 @@ export default function KimiK3Chain3D({
     // 1. LEFT-SIDE "3:1 重复 × 23 组" BRACKET + LAYER FRAMES + VISION FRAME
     // =========================================================================
     const frameMinX = scaleByParams ? -2.45 : -1.7;
-    const frameMaxX = scaleByParams ? 3.2 : 2.45;
+    const frameMaxX = scaleByParams ? 3.45 : 2.78;
 
     // Outer 3:1 repeat bracket cleanly on the LEFT (-X), outside wide LatentMoE node pills
     {
@@ -322,22 +322,28 @@ export default function KimiK3Chain3D({
       scene.add(sprite);
     }
 
-    // Per-Layer wireframe enclosures (Layer 0 Dense + Layer 1–4 3:1 Cycle)
+    // Per-Layer subtle dashed backdrop enclosures (clearly distinct from foreground violet AttnRes bus!)
     KIMI_K3_CHAIN_GROUPS.forEach((g) => {
       const col = new THREE.Color(g.color);
       const outlineGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(frameMinX, g.maxY, -0.5),
-        new THREE.Vector3(frameMaxX, g.maxY, -0.5),
-        new THREE.Vector3(frameMaxX, g.minY, -0.5),
-        new THREE.Vector3(frameMinX, g.minY, -0.5),
-        new THREE.Vector3(frameMinX, g.maxY, -0.5),
+        new THREE.Vector3(frameMinX, g.maxY, -0.68),
+        new THREE.Vector3(frameMaxX, g.maxY, -0.68),
+        new THREE.Vector3(frameMaxX, g.minY, -0.68),
+        new THREE.Vector3(frameMinX, g.minY, -0.68),
+        new THREE.Vector3(frameMinX, g.maxY, -0.68),
       ]);
-      const outlineMat = new THREE.LineBasicMaterial({
-        color: col.clone().multiplyScalar(0.55),
+      const outlineMat = new THREE.LineDashedMaterial({
+        color: col.clone().multiplyScalar(0.65),
+        dashSize: 0.22,
+        gapSize: 0.16,
+        transparent: true,
+        opacity: 0.28,
       });
       disposableGeoms.push(outlineGeom);
       disposableMats.push(outlineMat);
-      scene.add(new THREE.Line(outlineGeom, outlineMat));
+      const outlineLine = new THREE.Line(outlineGeom, outlineMat);
+      outlineLine.computeLineDistances();
+      scene.add(outlineLine);
 
       const { sprite, tex, mat } = createPillSprite(
         g.title,
@@ -348,7 +354,7 @@ export default function KimiK3Chain3D({
       );
       disposableTextures.push(tex);
       disposableMats.push(mat);
-      sprite.position.set((frameMinX + frameMaxX) / 2, g.maxY + 0.04, -0.5);
+      sprite.position.set((frameMinX + frameMaxX) / 2, g.maxY + 0.04, -0.68);
       scene.add(sprite);
     });
 
@@ -611,7 +617,7 @@ export default function KimiK3Chain3D({
     // Visualizes Kimi K3's signature Block AttnRes (snapshot every 12 layers ->
     // dynamic learned softmax retrieval into every AttnRes node across depth!)
     // =========================================================================
-    const busX = frameMaxX - 0.34;
+    const busX = scaleByParams ? 2.8 : 2.08;
     const attnResNodes = nodes.filter((n) => n.kind === 'attnres');
     const attnResBusSegs: number[] = [];
     const busParticleTracks: Float32Array[] = [];
