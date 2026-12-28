@@ -83,10 +83,15 @@ function createPillSprite(
   return { sprite, tex, mat };
 }
 
+export type KvSimPreset = 'auto' | '4K' | '64K' | '256K' | '1M';
+
 interface QwenChain3DProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   scaleByParams: boolean;
+  showKvSim: boolean;
+  kvPreset: KvSimPreset;
+  onAutoKvStep?: (blockCount: number) => void;
   resetSignal: number;
 }
 
@@ -94,6 +99,9 @@ export default function QwenChain3D({
   selectedId,
   onSelect,
   scaleByParams,
+  showKvSim,
+  kvPreset,
+  onAutoKvStep,
   resetSignal,
 }: QwenChain3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -108,12 +116,16 @@ export default function QwenChain3D({
   const stateRef = useRef({
     selectedId,
     hoveredId,
+    kvPreset,
     onSelect,
+    onAutoKvStep,
   });
   stateRef.current = {
     selectedId,
     hoveredId,
+    kvPreset,
     onSelect,
+    onAutoKvStep,
   };
 
   const resetRef = useRef(0);
@@ -126,7 +138,7 @@ export default function QwenChain3D({
 
   useEffect(() => {
     boostFpsRef.current?.();
-  }, [selectedId, hoveredId]);
+  }, [selectedId, hoveredId, kvPreset]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -173,10 +185,10 @@ export default function QwenChain3D({
       260
     );
     const halfFovRad = THREE.MathUtils.degToRad(34 / 2);
-    const fitDist = (span.y * 1.1) / (2 * Math.tan(halfFovRad));
-    const DEFAULT_TARGET = new THREE.Vector3(0.45, center.y, 0);
+    const fitDist = (span.y * (showKvSim ? 1.18 : 1.1)) / (2 * Math.tan(halfFovRad));
+    const DEFAULT_TARGET = new THREE.Vector3(showKvSim ? 0.6 : -0.65, center.y, 0);
     const DEFAULT_CAM = new THREE.Vector3(
-      fitDist * 0.24,
+      DEFAULT_TARGET.x + fitDist * 0.2,
       center.y + fitDist * 0.03,
       fitDist * 1.0
     );
@@ -208,19 +220,20 @@ export default function QwenChain3D({
     const disposableMats: THREE.Material[] = [];
 
     // =========================================================================
-    // 1. OUTER "3:1 重复 × 15 次" BRACKET + PER-LAYER FRAMES
+    // 1. LEFT-SIDE OUTER "3:1 重复 × 15 次" BRACKET + PER-LAYER FRAMES
     // =========================================================================
     const frameMinX = scaleByParams ? -2.35 : -1.55;
     const frameMaxX = scaleByParams ? 3.15 : 2.35;
 
+    // Place outer repeat bracket cleanly on the LEFT side (-X), outside the left node pills
     {
-      const bx = frameMaxX + 0.55;
-      const hook = 0.34;
+      const bx = scaleByParams ? -5.65 : -4.45;
+      const hook = 0.36;
       const bracketGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(bx - hook, outerRepeat.maxY, 0),
+        new THREE.Vector3(bx + hook, outerRepeat.maxY, 0),
         new THREE.Vector3(bx, outerRepeat.maxY, 0),
         new THREE.Vector3(bx, outerRepeat.minY, 0),
-        new THREE.Vector3(bx - hook, outerRepeat.minY, 0),
+        new THREE.Vector3(bx + hook, outerRepeat.minY, 0),
       ]);
       const bracketMat = new THREE.LineBasicMaterial({ color: 0x3b9673 });
       disposableGeoms.push(bracketGeom);
@@ -232,12 +245,12 @@ export default function QwenChain3D({
         outerRepeat.title,
         outerRepeat.sub,
         '#52C79A',
-        0.84,
+        0.8,
         true
       );
       disposableTextures.push(tex);
       disposableMats.push(mat);
-      sprite.position.set(bx + sprite.scale.x / 2 + 0.3, midY, 0);
+      sprite.position.set(bx - sprite.scale.x / 2 - 0.3, midY, 0);
       scene.add(sprite);
     }
 
@@ -599,6 +612,139 @@ export default function QwenChain3D({
     scene.add(activeExpertMesh);
 
     // =========================================================================
+    // 2.5 RIGHT-SIDE KV CACHE & O(1) STATE SIMULATOR (ONLY WHEN showKvSim IS ON)
+    // - L1–L3 (GDN): Fixed compact emerald State S_t cube (O(1), pulses in-place!)
+    // - L4 (GQA): Dynamic PagedAttention-style ice-blue KV Cache blocks growing rightward (O(N))
+    //             + bright HBM Read-Back scan pulse sweeping back into GQA!
+    // =========================================================================
+    const KV_MAX_BLOCKS = 16;
+    const KV_BLOCK_PITCH = 0.34;
+    const kvStartX = frameMaxX + 0.85;
+    let kvBlocksMesh: THREE.InstancedMesh | null = null;
+    let kvScanBall: THREE.Mesh | null = null;
+    let gqaY = 0;
+    let gqaRightEdgeX = 1.1;
+    const gdnStateMats: THREE.MeshLambertMaterial[] = [];
+    const gdnStateMeshes: THREE.Mesh[] = [];
+
+    if (showKvSim) {
+      const gdnMixers = nodes.filter((n) => n.kind === 'gdn');
+      const gqaMixer = nodes.find((n) => n.kind === 'gqa');
+
+      // 3× GDN Fixed O(1) State Cubes on the right
+      const stateCubeGeom = new THREE.BoxGeometry(0.56, 0.44, 0.56);
+      const stateEdgeGeom = new THREE.EdgesGeometry(stateCubeGeom);
+      const stateEdgeMat = new THREE.LineBasicMaterial({ color: 0x6ee7b7 });
+      disposableGeoms.push(stateCubeGeom, stateEdgeGeom);
+      disposableMats.push(stateEdgeMat);
+
+      gdnMixers.forEach((m, idx) => {
+        const sMat = new THREE.MeshLambertMaterial({
+          color: 0x26785c,
+          emissive: 0x34d399,
+          emissiveIntensity: 0.22,
+        });
+        disposableMats.push(sMat);
+        gdnStateMats.push(sMat);
+
+        const cube = new THREE.Mesh(stateCubeGeom, sMat);
+        cube.position.set(kvStartX + 0.32, m.pos[1], 0);
+        const edges = new THREE.LineSegments(stateEdgeGeom, stateEdgeMat);
+        cube.add(edges);
+        scene.add(cube);
+        gdnStateMeshes.push(cube);
+
+        // Connecting conduit from GDN block to O(1) State Cube
+        const cGeom = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(m.pos[0] + m.size[0] / 2, m.pos[1], 0),
+          new THREE.Vector3(kvStartX + 0.02, m.pos[1], 0),
+        ]);
+        const cMat = new THREE.LineDashedMaterial({
+          color: 0x52c79a,
+          dashSize: 0.14,
+          gapSize: 0.1,
+        });
+        disposableGeoms.push(cGeom);
+        disposableMats.push(cMat);
+        const cLine = new THREE.Line(cGeom, cMat);
+        cLine.computeLineDistances();
+        scene.add(cLine);
+
+        // Label on first GDN state cube (clean, zero clutter)
+        if (idx === 0) {
+          const { sprite, tex, mat } = createPillSprite(
+            'State Sₜ',
+            'O(1) 恒定 2MB/层',
+            '#52C79A',
+            0.62,
+            false
+          );
+          disposableTextures.push(tex);
+          disposableMats.push(mat);
+          sprite.position.set(kvStartX + 0.9 + sprite.scale.x / 2, m.pos[1], 0);
+          scene.add(sprite);
+        }
+      });
+
+      // Layer 4 (GQA): Growing O(N) Paged KV Cache Track + 16 Instanced Blocks + HBM Scan Ball
+      if (gqaMixer) {
+        gqaY = gqaMixer.pos[1];
+        gqaRightEdgeX = gqaMixer.pos[0] + gqaMixer.size[0] / 2;
+
+        // Dashed track rail showing max 1M capacity slot
+        const trackEnd = kvStartX + KV_MAX_BLOCKS * KV_BLOCK_PITCH;
+        const railGeom = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(gqaRightEdgeX, gqaY, 0),
+          new THREE.Vector3(trackEnd, gqaY, 0),
+        ]);
+        const railMat = new THREE.LineDashedMaterial({
+          color: 0x6b9bd2,
+          dashSize: 0.14,
+          gapSize: 0.1,
+        });
+        disposableGeoms.push(railGeom);
+        disposableMats.push(railMat);
+        const railLine = new THREE.Line(railGeom, railMat);
+        railLine.computeLineDistances();
+        scene.add(railLine);
+
+        // 16 Instanced Paged KV Cache Blocks (1 single draw call!)
+        const kvBlockGeom = new THREE.BoxGeometry(0.25, 0.44, 0.56);
+        const kvBlockMat = new THREE.MeshLambertMaterial({
+          color: 0x6ea8eb,
+          emissive: 0x3b82f6,
+          emissiveIntensity: 0.25,
+        });
+        disposableGeoms.push(kvBlockGeom);
+        disposableMats.push(kvBlockMat);
+        kvBlocksMesh = new THREE.InstancedMesh(kvBlockGeom, kvBlockMat, KV_MAX_BLOCKS);
+        scene.add(kvBlocksMesh);
+
+        // Bright HBM Read-Back Scan Ball (sweeps right -> left across active KV blocks into GQA!)
+        const scanGeom = new THREE.SphereGeometry(0.11, 8, 8);
+        const scanMat = new THREE.MeshBasicMaterial({ color: 0xd8f3ff });
+        disposableGeoms.push(scanGeom);
+        disposableMats.push(scanMat);
+        kvScanBall = new THREE.Mesh(scanGeom, scanMat);
+        kvScanBall.position.set(kvStartX, gqaY + 0.34, 0.15);
+        scene.add(kvScanBall);
+
+        // KV Cache O(N) label cleanly above the track
+        const { sprite, tex, mat } = createPillSprite(
+          'KV Cache',
+          'O(N) 随长度生长',
+          '#7EA8E8',
+          0.64,
+          true
+        );
+        disposableTextures.push(tex);
+        disposableMats.push(mat);
+        sprite.position.set(kvStartX + 1.55, gqaY + 0.72, 0);
+        scene.add(sprite);
+      }
+    }
+
+    // =========================================================================
     // 3. BATCHED LINES + PRE-BAKED O(1) PARTICLE LUT + TRUE PRE-NORM RESIDUALS
     // =========================================================================
     const LUT_STEPS = 24;
@@ -892,6 +1038,11 @@ export default function QwenChain3D({
     let lastReset = resetRef.current;
     let resetting = false;
     let lastExpertTick = 0;
+    let lastReportedKvBlocks = -1;
+    const kvMat4 = new THREE.Matrix4();
+    const kvPosVec = new THREE.Vector3();
+    const kvScaleVec = new THREE.Vector3();
+    const kvZeroScale = new THREE.Vector3(0, 0, 0);
 
     const pPos = new THREE.Vector3();
     const pScaleVec = new THREE.Vector3();
@@ -962,6 +1113,58 @@ export default function QwenChain3D({
         }
       });
 
+      // Update Right-Side KV Cache Simulator (when enabled)
+      if (showKvSim && kvBlocksMesh) {
+        const preset = stateRef.current.kvPreset;
+        let activeBlocks = 1;
+        if (preset === '4K') activeBlocks = 1;
+        else if (preset === '64K') activeBlocks = 4;
+        else if (preset === '256K') activeBlocks = 9;
+        else if (preset === '1M') activeBlocks = 16;
+        else {
+          // Auto Decode mode: smoothly appends 1 KV block every ~0.55s (1 -> 16 -> pause -> loop)
+          const cycle = Math.floor(playT / 0.55) % (KV_MAX_BLOCKS + 3);
+          activeBlocks = Math.min(KV_MAX_BLOCKS, Math.max(1, cycle + 1));
+        }
+
+        if (activeBlocks !== lastReportedKvBlocks) {
+          lastReportedKvBlocks = activeBlocks;
+          for (let b = 0; b < KV_MAX_BLOCKS; b++) {
+            if (b < activeBlocks) {
+              kvPosVec.set(kvStartX + 0.16 + b * KV_BLOCK_PITCH, gqaY, 0);
+              kvScaleVec.set(1, 1, 1);
+              kvMat4.compose(kvPosVec, idQuat, kvScaleVec);
+            } else {
+              kvPosVec.set(kvStartX, gqaY, 0);
+              kvMat4.compose(kvPosVec, idQuat, kvZeroScale);
+            }
+            kvBlocksMesh.setMatrixAt(b, kvMat4);
+          }
+          kvBlocksMesh.instanceMatrix.needsUpdate = true;
+          if (preset === 'auto') {
+            stateRef.current.onAutoKvStep?.(activeBlocks);
+          }
+        }
+
+        // Gentle in-place update pulse on fixed O(1) GDN State cubes (size stays constant!)
+        const pulse = 0.2 + Math.abs(Math.sin(playT * 2.8)) * 0.45;
+        for (let i = 0; i < gdnStateMats.length; i++) {
+          gdnStateMats[i].emissiveIntensity = pulse;
+          const sc = 1 + Math.sin(playT * 2.8 + i * 0.8) * 0.03;
+          gdnStateMeshes[i].scale.set(sc, sc, sc);
+        }
+
+        // HBM Read-Back Scan Ball: sweeps from the right end of active KV Cache back into GQA!
+        if (kvScanBall) {
+          const spanEnd = kvStartX + activeBlocks * KV_BLOCK_PITCH;
+          // Longer KV cache takes proportionally longer to scan back!
+          const scanSpeed = Math.max(0.28, 1.35 / Math.sqrt(activeBlocks));
+          const u = (playT * scanSpeed) % 1;
+          const scanX = spanEnd - u * (spanEnd - gqaRightEdgeX);
+          kvScanBall.position.set(scanX, gqaY + 0.34, 0.15);
+        }
+      }
+
       // Pure O(1) Float32Array interpolation for ALL particles (100× faster than Curve.getPointAt!)
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
@@ -1021,7 +1224,7 @@ export default function QwenChain3D({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [chainData, scaleByParams]);
+  }, [chainData, scaleByParams, showKvSim]);
 
   if (webglError) {
     return (

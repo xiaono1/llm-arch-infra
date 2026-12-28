@@ -6,17 +6,44 @@ import {
   ArrowRight,
   Scale,
   Code2,
+  HardDrive,
 } from 'lucide-react';
 import { QWEN35_CHAIN_NODES, TENSOR_JOURNEY } from '../data/qwen35Chain';
 import { QwenCodeSidebar } from './three/QwenCodeSidebar';
+import type { KvSimPreset } from './three/QwenChain3D';
 
 const QwenChain3D = lazy(() => import('./three/QwenChain3D'));
+
+const KV_PRESET_INFO: Record<
+  Exclude<KvSimPreset, 'auto'>,
+  { label: string; gqaGB: string; totalGB: string }
+> = {
+  '4K': { label: '4K', gqaGB: '0.12 GB', totalGB: '0.21 GB' },
+  '64K': { label: '64K', gqaGB: '1.92 GB', totalGB: '2.01 GB' },
+  '256K': { label: '256K', gqaGB: '7.68 GB', totalGB: '7.77 GB' },
+  '1M': { label: '1M', gqaGB: '30.72 GB', totalGB: '30.81 GB' },
+};
 
 export function ArchitectureLab3D() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scaleByParams, setScaleByParams] = useState(false);
+  const [showKvSim, setShowKvSim] = useState(false);
+  const [kvPreset, setKvPreset] = useState<KvSimPreset>('auto');
+  const [autoKvBlocks, setAutoKvBlocks] = useState(1);
   const [showCode, setShowCode] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
+
+  // Exact Qwen3.5 BF16 single-sequence cache readout (45L GDN = 0.09 GB fixed; 15L GQA = 30 KiB/token)
+  const kvReadout =
+    kvPreset === 'auto'
+      ? {
+          tokens: `${Math.round((autoKvBlocks / 16) * 1024)}K`,
+          gqaGB: `${((autoKvBlocks / 16) * 30.72).toFixed(2)} GB`,
+        }
+      : {
+          tokens: kvPreset,
+          gqaGB: KV_PRESET_INFO[kvPreset].gqaGB,
+        };
 
   const selectedNode = selectedId
     ? QWEN35_CHAIN_NODES.find((n) => n.id === selectedId) ?? null
@@ -88,6 +115,21 @@ export function ArchitectureLab3D() {
                 <span>{showCode ? '隐藏代码' : '查看代码'}</span>
               </button>
 
+              {/* Right-Side KV Cache & O(1) State Simulator Toggle */}
+              <button
+                type="button"
+                onClick={() => setShowKvSim((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-mono text-[11px] border transition-all cursor-pointer ${
+                  showKvSim
+                    ? 'bg-[#7EA8E8]/20 border-[#7EA8E8]/55 text-[#F4F1EA]'
+                    : 'bg-white/[0.03] border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA]'
+                }`}
+                title="在右侧开启 GDN O(1) 状态 vs GQA O(N) KV Cache 3D 动态模拟"
+              >
+                <HardDrive className="w-3 h-3" />
+                <span>KV 模拟</span>
+              </button>
+
               {/* Optional V ∝ P & Param Labels Toggle (Default OFF for sleek balanced look) */}
               <button
                 type="button"
@@ -136,9 +178,44 @@ export function ArchitectureLab3D() {
                   selectedId={selectedId}
                   onSelect={setSelectedId}
                   scaleByParams={scaleByParams}
+                  showKvSim={showKvSim}
+                  kvPreset={kvPreset}
+                  onAutoKvStep={setAutoKvBlocks}
                   resetSignal={resetSignal}
                 />
               </Suspense>
+
+              {/* Compact Bottom-Left KV Simulation Control Pill (Form 3: Auto Decode + 4K/64K/256K/1M Presets) */}
+              {showKvSim && (
+                <div className="absolute bottom-3.5 left-3.5 z-20 rounded-xl bg-[#0A0D13]/92 border border-white/[0.12] px-3 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)] flex flex-wrap items-center gap-2.5 font-mono text-[10.5px]">
+                  <div className="inline-flex items-center rounded-md bg-[#06080B] p-0.5 border border-white/[0.08]">
+                    {(['auto', '4K', '64K', '256K', '1M'] as const).map((p) => {
+                      const active = kvPreset === p;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setKvPreset(p)}
+                          className={`px-2 py-0.5 rounded transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[#7EA8E8]/25 text-[#F4F1EA] border border-[#7EA8E8]/50'
+                              : 'text-[#9399A2] hover:text-[#F4F1EA]'
+                          }`}
+                        >
+                          {p === 'auto' ? '自动 Decode' : p}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2.5 text-[10px] tabular-nums">
+                    <span className="text-[#52C79A]">45L GDN: 0.09 GB (恒定)</span>
+                    <span className="text-[#5E6570]">·</span>
+                    <span className="text-[#7EA8E8]">
+                      15L GQA @{kvReadout.tokens}: {kvReadout.gqaGB}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* Compact Floating Inspector Card (ONLY when clicked) */}
               {selectedNode && (
