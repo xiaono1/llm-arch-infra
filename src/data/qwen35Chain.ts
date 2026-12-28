@@ -373,7 +373,7 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
 
   const outerRepeat: OuterRepeatBracket = {
     title: '3:1 重复 × 15 次',
-    sub: '共 60 层 (45 GDN + 15 GQA)',
+    sub: '共 60 层',
     maxY: outerTopY,
     minY: cursorY - 0.3,
   };
