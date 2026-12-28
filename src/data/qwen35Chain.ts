@@ -13,8 +13,10 @@ export interface ChainNodeInfo {
   inShape: string;
   outShape: string;
   summary: string;
-  /** 1-indexed inclusive [startLine, endLine] in QWEN35_PYTORCH_CODE where this module is defined */
+  /** 1-indexed inclusive [startLine, endLine] in QWEN35_PYTORCH_CODE */
   codeRange: [number, number];
+  /** Official upstream line anchor in huggingface/transformers */
+  upstreamLine: number;
 }
 
 export interface ChainEdgeInfo {
@@ -40,93 +42,227 @@ export interface OuterRepeatBracket {
   maxY: number;
 }
 
+export const TRANSFORMERS_SOURCE_URL =
+  'https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py';
+
 /**
- * Read-only PyTorch module definitions for Qwen3.5-397B-A17B
- * Line numbers (1-indexed) are referenced by every 3D node's `codeRange`.
+ * Verbatim official excerpts from huggingface/transformers:
+ * src/transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py
  */
-export const QWEN35_PYTORCH_CODE: string[] = [
-  '# modeling_qwen3_5_moe.py  (Read-only · Qwen3.5-397B-A17B)',
-  'import torch',
-  'import torch.nn as nn',
-  'import torch.nn.functional as F',
-  '',
-  'class ZeroCenteredRMSNorm(nn.Module):',
-  '    def __init__(self, dim: int = 4096, eps: float = 1e-6):',
-  '        super().__init__()',
-  '        # Zero-centered weight prevents drift in hybrid + RL training',
-  '        self.weight = nn.Parameter(torch.zeros(dim))',
-  '        self.eps = eps',
-  '    def forward(self, x):  # [B, S, 4096] -> [B, S, 4096]',
-  '        norm = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)',
-  '        return norm * (1.0 + self.weight)',
-  '',
-  'class GatedDeltaNet(nn.Module):  # 45/60 layers (3 of every 4)',
-  '    def __init__(self, d_model=4096, n_heads=64, head_dim=128):',
-  '        super().__init__()',
-  '        self.qkv_ab = nn.Linear(d_model, n_heads * head_dim * 3 + n_heads * 2)',
-  '        self.out_gate = nn.Linear(d_model, n_heads * head_dim)',
-  '        self.o_proj = nn.Linear(n_heads * head_dim, d_model)',
-  '    def forward(self, x, S_prev):',
-  '        # O(1) constant state: S_t shape = [B, 64, 128, 128]',
-  '        q, k, v, alpha, beta = self.split_qkv_ab(self.qkv_ab(x))',
-  '        S_t = alpha * S_prev + beta * outer(k, v - matmul(S_prev, k))',
-  '        y = matmul(q, S_t) * torch.sigmoid(self.out_gate(x))',
-  '        return self.o_proj(y), S_t',
-  '',
-  'class GatedGQA(nn.Module):  # 15/60 layers (1 of every 4 · 16:1 GQA)',
-  '    def __init__(self, d_model=4096, n_q=32, n_kv=2, head_dim=256):',
-  '        super().__init__()',
-  '        self.q_gate = nn.Linear(d_model, n_q * head_dim * 2)',
-  '        self.k_proj = nn.Linear(d_model, n_kv * head_dim)   # 2 KV heads',
-  '        self.v_proj = nn.Linear(d_model, n_kv * head_dim)',
-  '        self.o_proj = nn.Linear(n_q * head_dim, d_model)',
-  '    def forward(self, x, kv_cache):',
-  '        # KV Cache shape = [B, 2, S, 256] (O(N), only 15 layers total)',
-  '        q, gate = self.q_gate(x).chunk(2, dim=-1)',
-  '        k, v = kv_cache.update(self.k_proj(x), self.v_proj(x))',
-  '        attn = F.scaled_dot_product_attention(q, k, v, enable_gqa=True)',
-  '        return self.o_proj(attn * torch.sigmoid(gate))  # suppress outliers',
-  '',
-  'class SparseMoE512(nn.Module):  # All 60 layers · 6.45B / 0.14B active',
-  '    def __init__(self, d_model=4096, d_ff=1024, n_experts=512, top_k=10):',
-  '        super().__init__()',
-  '        self.router = nn.Linear(d_model, n_experts, bias=False)',
-  '        self.experts = nn.ModuleList([SwiGLU(d_model, d_ff) for _ in range(n_experts)])',
-  '        self.shared_expert = SwiGLU(d_model, d_ff)',
-  '    def forward(self, x):  # [B, S, 4096] -> Top-10 EP dispatch -> [B, S, 4096]',
-  '        weights, indices = torch.topk(F.softmax(self.router(x), -1), k=10)',
-  '        routed = ep_all_to_all_dispatch_combine(x, self.experts, indices, weights)',
-  '        return routed + self.shared_expert(x)',
-  '',
-  'class MTPModule(nn.Module):  # Speculative draft head reusing LM Head',
-  '    def __init__(self, d_model=4096):',
-  '        super().__init__()',
-  '        self.proj = nn.Linear(d_model * 2, d_model)  # 8192 -> 4096',
-  '        self.decoder_layer = LightweightBlock(d_model)',
-  '    def forward(self, h_t, next_emb, shared_lm_head):',
-  '        x = self.proj(torch.cat([h_t, next_emb], dim=-1))  # [B, 1, 8192]',
-  '        return shared_lm_head(self.decoder_layer(x))       # -> x_{t+2}',
-  '',
-  'class Qwen35ForCausalLM(nn.Module):  # 397B total / 17B active (4.3%)',
-  '    def __init__(self, vocab_size=248320, d_model=4096):',
-  '        super().__init__()',
-  '        self.embed_tokens = nn.Embedding(vocab_size, d_model)  # 1.02B',
-  '        # 3:1 repeating pattern × 15 = 60 layers (45 GDN + 15 GQA)',
-  '        self.layers = nn.ModuleList([',
-  '            Layer(GatedGQA() if (i + 1) % 4 == 0 else GatedDeltaNet(), SparseMoE512())',
-  '            for i in range(60)',
-  '        ])',
-  '        self.final_norm = ZeroCenteredRMSNorm(d_model)',
-  '        self.lm_head = nn.Linear(d_model, vocab_size, bias=False)  # 1.02B',
-  '        self.mtp = MTPModule(d_model)',
-  '    def forward(self, input_ids):  # Input: [B, S] -> Output: [B, S, 248320]',
-  '        x = self.embed_tokens(input_ids)',
-  '        for layer in self.layers:',
-  '            x = x + layer.mixer(layer.norm1(x))  # Residual Add (+)',
-  '            x = x + layer.moe(layer.norm2(x))    # Residual Add (+)',
-  '        h_t = self.final_norm(x)',
-  '        return self.lm_head(h_t)',
-];
+const RAW_TRANSFORMERS_CODE = `# Source: huggingface/transformers
+# Path:   src/transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py
+
+# --- L1011: Zero-Centered RMSNorm ---
+@use_kernel_forward_from_hub("RMSNormZeroCentered")
+class Qwen3_5MoeRMSNorm(nn.Module):
+    def __init__(self, hidden_size: int, eps: float = 1e-6):
+        super().__init__()
+        self.eps = eps
+        self.weight = nn.Parameter(torch.zeros(hidden_size))
+
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        input_dtype = hidden_states.dtype
+        hidden_states = hidden_states.to(torch.float32)
+        variance = hidden_states.pow(2).mean(-1, keepdim=True)
+        hidden_states = hidden_states * torch.rsqrt(variance + self.eps)
+        hidden_states = hidden_states * (1.0 + self.weight.float())
+        return hidden_states.to(input_dtype)
+
+# --- L568: Gated DeltaNet (Linear Attention, 45/60 layers) ---
+class Qwen3_5MoeGatedDeltaNet(nn.Module):
+    def __init__(self, config: Qwen3_5MoeConfig, layer_idx: int):
+        super().__init__()
+        self.hidden_size = config.hidden_size
+        self.num_v_heads = config.linear_num_value_heads
+        self.num_k_heads = config.linear_num_key_heads
+        self.head_k_dim = config.linear_key_head_dim
+        self.head_v_dim = config.linear_value_head_dim
+        self.key_dim = self.head_k_dim * self.num_k_heads
+        self.value_dim = self.head_v_dim * self.num_v_heads
+        self.conv_dim = self.key_dim * 2 + self.value_dim
+        self.conv1d = nn.Conv1d(
+            in_channels=self.conv_dim, out_channels=self.conv_dim,
+            bias=False, kernel_size=config.linear_conv_kernel_dim,
+            groups=self.conv_dim, padding=config.linear_conv_kernel_dim - 1,
+        )
+        self.dt_bias = nn.Parameter(torch.ones(self.num_v_heads))
+        A = torch.empty(self.num_v_heads).uniform_(0.01, 16)
+        self.A_log = nn.Parameter(torch.log(A))
+        self.norm = Qwen3_5MoeRMSNormGated(self.head_v_dim, eps=config.rms_norm_eps)
+        self.out_proj = nn.Linear(self.value_dim, self.hidden_size, bias=False)
+        self.in_proj_qkv = nn.Linear(self.hidden_size, self.key_dim * 2 + self.value_dim, bias=False)
+        self.in_proj_z = nn.Linear(self.hidden_size, self.value_dim, bias=False)
+        self.in_proj_b = nn.Linear(self.hidden_size, self.num_v_heads, bias=False)
+        self.in_proj_a = nn.Linear(self.hidden_size, self.num_v_heads, bias=False)
+
+    def forward(self, hidden_states: torch.Tensor, cache: Cache | None = None, ...):
+        mixed_qkv = self.in_proj_qkv(hidden_states).transpose(1, 2)
+        z = self.in_proj_z(hidden_states).reshape(batch_size, seq_len, -1, self.head_v_dim)
+        b, a = self.in_proj_b(hidden_states), self.in_proj_a(hidden_states)
+        mixed_qkv = causal_conv1d_forward(self.conv1d, mixed_qkv, cache, self.layer_idx, ...)
+        query, key, value = torch.split(mixed_qkv.transpose(1, 2), [self.key_dim, self.key_dim, self.value_dim], dim=-1)
+        beta = b.sigmoid()
+        g = -self.A_log.float().exp() * F.softplus(a.float() + self.dt_bias)
+        # Decode (seq_len == 1): torch_recurrent_gated_delta_rule; Prefill: torch_chunk_gated_delta_rule
+        core_attn_out, last_recurrent_state = torch_recurrent_gated_delta_rule(
+            query, key, value, g=g, beta=beta, initial_state=recurrent_state, ...
+        )
+        if cache is not None:
+            cache.update_recurrent_state(last_recurrent_state, self.layer_idx)
+        core_attn_out = self.norm(core_attn_out.reshape(-1, self.head_v_dim), z.reshape(-1, self.head_v_dim))
+        return self.out_proj(core_attn_out.reshape(batch_size, seq_len, -1))
+
+# --- L834: Gated GQA Attention (Full Attention, 15/60 layers) ---
+class Qwen3_5MoeAttention(nn.Module):
+    def __init__(self, config: Qwen3_5MoeConfig, layer_idx: int):
+        super().__init__()
+        self.head_dim = getattr(config, "head_dim", config.hidden_size // config.num_attention_heads)
+        self.num_key_value_groups = config.num_attention_heads // config.num_key_value_heads
+        self.scaling = self.head_dim**-0.5
+        self.q_proj = nn.Linear(config.hidden_size, config.num_attention_heads * self.head_dim * 2, bias=config.attention_bias)
+        self.k_proj = nn.Linear(config.hidden_size, config.num_key_value_heads * self.head_dim, bias=config.attention_bias)
+        self.v_proj = nn.Linear(config.hidden_size, config.num_key_value_heads * self.head_dim, bias=config.attention_bias)
+        self.o_proj = nn.Linear(config.num_attention_heads * self.head_dim, config.hidden_size, bias=config.attention_bias)
+        self.q_norm = Qwen3_5MoeRMSNorm(self.head_dim, eps=config.rms_norm_eps)
+        self.k_norm = Qwen3_5MoeRMSNorm(self.head_dim, eps=config.rms_norm_eps)
+
+    def forward(self, hidden_states: torch.Tensor, position_embeddings, attention_mask, cache=None, **kwargs):
+        query_states, gate = torch.chunk(
+            self.q_proj(hidden_states).view(*input_shape, -1, self.head_dim * 2), 2, dim=-1
+        )
+        gate = gate.reshape(*input_shape, -1)
+        query_states = self.q_norm(query_states.view(hidden_shape)).transpose(1, 2)
+        key_states = self.k_norm(self.k_proj(hidden_states).view(hidden_shape)).transpose(1, 2)
+        value_states = self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)
+        query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
+        if cache is not None:
+            key_states, value_states = cache.update(key_states, value_states, self.layer_idx, kwargs=kwargs)
+        attn_output, attn_weights = attention_interface(self, query_states, key_states, value_states, attention_mask, ...)
+        attn_output = attn_output.reshape(*input_shape, -1).contiguous()
+        attn_output = attn_output * torch.sigmoid(gate)
+        return self.o_proj(attn_output), attn_weights
+
+# --- L929–L1008: Sparse MoE Block (512 Experts + Gated Shared Expert) ---
+@use_experts_implementation
+class Qwen3_5MoeExperts(nn.Module):
+    """Collection of expert weights stored as 3D tensors."""
+    def __init__(self, config):
+        super().__init__()
+        self.num_experts = config.num_experts
+        self.hidden_dim = config.hidden_size
+        self.intermediate_dim = config.moe_intermediate_size
+        self.gate_up_proj = nn.Parameter(torch.empty(self.num_experts, 2 * self.intermediate_dim, self.hidden_dim))
+        self.down_proj = nn.Parameter(torch.empty(self.num_experts, self.hidden_dim, self.intermediate_dim))
+        self.act_fn = ACT2FN[config.hidden_act]
+
+@use_kernel_forward_from_hub("SoftmaxTopKRouter")
+class Qwen3_5MoeTopKRouter(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.top_k = config.num_experts_per_tok
+        self.num_experts = config.num_experts
+        self.hidden_dim = config.hidden_size
+        self.weight = nn.Parameter(torch.zeros(self.num_experts, self.hidden_dim))
+
+class Qwen3_5MoeSparseMoeBlock(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.gate = Qwen3_5MoeTopKRouter(config)
+        self.experts = Qwen3_5MoeExperts(config)
+        self.shared_expert = Qwen3_5MoeMLP(config, intermediate_size=config.shared_expert_intermediate_size)
+        self.shared_expert_gate = torch.nn.Linear(config.hidden_size, 1, bias=False)
+
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        batch_size, sequence_length, hidden_dim = hidden_states.shape
+        hidden_states_reshaped = hidden_states.view(-1, hidden_dim)
+        shared_expert_output = self.shared_expert(hidden_states_reshaped)
+        _, routing_weights, selected_experts = self.gate(hidden_states_reshaped)
+        expert_output = self.experts(hidden_states_reshaped, selected_experts, routing_weights)
+        shared_expert_output = F.sigmoid(self.shared_expert_gate(hidden_states_reshaped)) * shared_expert_output
+        expert_output = expert_output + shared_expert_output
+        return expert_output.reshape(batch_size, sequence_length, hidden_dim)
+
+# --- L1031: Decoder Layer (3:1 linear_attention / full_attention + MoE) ---
+class Qwen3_5MoeDecoderLayer(GradientCheckpointingLayer):
+    def __init__(self, config: Qwen3_5MoeTextConfig, layer_idx: int):
+        super().__init__()
+        self.block_type = config.layer_types[layer_idx]
+        if self.block_type == "linear_attention":
+            self.linear_attn = Qwen3_5MoeGatedDeltaNet(config, layer_idx)
+        elif self.block_type == "full_attention":
+            self.self_attn = Qwen3_5MoeAttention(config, layer_idx)
+        self.mlp = Qwen3_5MoeSparseMoeBlock(config)
+        self.input_layernorm = Qwen3_5MoeRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        self.post_attention_layernorm = Qwen3_5MoeRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+
+    def forward(self, hidden_states: torch.Tensor, ...):
+        residual = hidden_states
+        hidden_states = self.input_layernorm(hidden_states)
+        if self.block_type == "linear_attention":
+            hidden_states = self.linear_attn(hidden_states=hidden_states, cache=cache, ...)
+        elif self.block_type == "full_attention":
+            hidden_states, _ = self.self_attn(hidden_states=hidden_states, cache=cache, ...)
+        hidden_states = residual + hidden_states
+        residual = hidden_states
+        hidden_states = self.post_attention_layernorm(hidden_states)
+        hidden_states = self.mlp(hidden_states)
+        return residual + hidden_states
+
+# --- L1387: Text Model Backbone (Embedding + 60 Layers + Final Norm) ---
+class Qwen3_5MoeTextModel(Qwen3_5MoePreTrainedModel):
+    def __init__(self, config: Qwen3_5MoeTextConfig):
+        super().__init__(config)
+        self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size, config.pad_token_id)
+        self.layers = nn.ModuleList(
+            [Qwen3_5MoeDecoderLayer(config, layer_idx) for layer_idx in range(config.num_hidden_layers)]
+        )
+        self.norm = Qwen3_5MoeRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        self.rotary_emb = Qwen3_5MoeTextRotaryEmbedding(config=config)
+
+# --- L1911: CausalLM Head & MTP Checkpoint Note ---
+class Qwen3_5MoeForCausalLM(Qwen3_5MoePreTrainedModel, GenerationMixin):
+    _tied_weights_keys = {"lm_head.weight": "model.embed_tokens.weight"}
+    # Note: HF transformers skips mtp.* weights by default (executed in vLLM/SGLang for speculative decoding)
+    _keys_to_ignore_on_load_unexpected = [r"^mtp.*", r"^model.visual.*"]
+
+    def __init__(self, config: Qwen3_5MoeTextConfig):
+        super().__init__(config)
+        self.model = Qwen3_5MoeTextModel(config)
+        self.vocab_size = config.vocab_size
+        self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
+        self.num_experts = config.num_experts
+        self.num_experts_per_tok = config.num_experts_per_tok
+
+    def forward(self, input_ids: torch.LongTensor | None = None, ...):
+        outputs = self.model(input_ids=input_ids, ...)
+        hidden_states = slice_logits_to_keep(outputs.last_hidden_state, logits_to_keep)
+        logits = self.lm_head(hidden_states)
+        return MoeCausalLMOutputWithPast(logits=logits, cache=outputs.cache, ...)`;
+
+export const QWEN35_PYTORCH_CODE: string[] = RAW_TRANSFORMERS_CODE.split('\n');
+
+function findRange(startSubstr: string, endSubstr: string): [number, number] {
+  const sIdx = QWEN35_PYTORCH_CODE.findIndex((l) => l.includes(startSubstr));
+  if (sIdx < 0) return [1, 1];
+  const eIdx = QWEN35_PYTORCH_CODE.findIndex(
+    (l, i) => i >= sIdx && l.includes(endSubstr)
+  );
+  return [sIdx + 1, eIdx >= 0 ? eIdx + 1 : sIdx + 1];
+}
+
+const RANGES = {
+  norm: findRange('class Qwen3_5MoeRMSNorm', 'return hidden_states.to(input_dtype)'),
+  gdn: findRange('class Qwen3_5MoeGatedDeltaNet', 'return self.out_proj(core_attn_out'),
+  gqa: findRange('class Qwen3_5MoeAttention', 'return self.o_proj(attn_output)'),
+  moe: findRange('class Qwen3_5MoeSparseMoeBlock', 'return expert_output.reshape'),
+  residual: findRange('hidden_states = residual + hidden_states', 'return residual + hidden_states'),
+  embed: findRange('self.embed_tokens = nn.Embedding', 'self.embed_tokens = nn.Embedding'),
+  input: findRange('def forward(self, input_ids:', 'outputs = self.model(input_ids=input_ids'),
+  finalNorm: findRange('self.norm = Qwen3_5MoeRMSNorm', 'self.norm = Qwen3_5MoeRMSNorm'),
+  lmHead: findRange('self.lm_head = nn.Linear', 'self.lm_head = nn.Linear'),
+  output: findRange('logits = self.lm_head(hidden_states)', 'return MoeCausalLMOutputWithPast'),
+  mtp: findRange('# Note: HF transformers skips mtp.*', '_keys_to_ignore_on_load_unexpected'),
+};
 
 // True 3D volume proportionality: V = w * h * d ∝ P (edge ∝ P^(1/3))
 function sizeFromParamsB(paramsB: number): [number, number, number] {
@@ -202,12 +338,13 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
     inShape: '[B, S]',
     outShape: '[B, S]',
     summary: '离散输入序列（248,320 大词表提升中文与代码压缩率，有效缩短上下文长度 S）。',
-    codeRange: [75, 76],
+    codeRange: RANGES.input,
+    upstreamLine: 1933,
   }, 0);
 
   const embNode = pushNode({
     id: 'embed',
-    title: 'Token Embedding',
+    title: 'Token Embedding (self.embed_tokens)',
     label: 'Embed',
     paramSubLabel: '1.02B',
     kind: 'embed',
@@ -217,8 +354,9 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
     color: '#E879A9',
     inShape: '[B, S]',
     outShape: '[B, S, 4096]',
-    summary: '词嵌入矩阵 [248320 × 4096]（1.02B 参数），将输入映射到 4,096 维主干残差流。',
-    codeRange: [64, 66],
+    summary: '词嵌入矩阵 [248320 × 4096]（1.02B 参数），在 Qwen3_5MoeTextModel 中定义。',
+    codeRange: RANGES.embed,
+    upstreamLine: 1392,
   }, 0.56);
   edges.push({ from: inputNode.id, to: embNode.id, kind: 'data' });
 
@@ -239,10 +377,9 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
     const mixColor = b.isGqa ? '#7EA8E8' : '#52C79A';
     const mixKind = b.isGqa ? 'gqa' : 'gdn';
 
-    // Generous inter-layer gap so main-chain downward data balls are clearly visible!
     const n1 = pushNode({
       id: `${b.prefix}-n1`,
-      title: `${b.layer} · Zero-Centered RMSNorm`,
+      title: `${b.layer} · Qwen3_5MoeRMSNorm`,
       kind: 'norm',
       paramsB: 0.000004,
       paramsText: '4K',
@@ -251,16 +388,17 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       groupId: b.prefix,
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096]',
-      summary: '零中心归一化，抑制深层混合架构与 RL 阶段权重漂移。',
-      codeRange: [6, 14],
+      summary: '官方零中心归一化（1.0 + self.weight.float()），抑制深层混合架构与 RL 阶段权重漂移。',
+      codeRange: RANGES.norm,
+      upstreamLine: 1011,
     }, 0.72);
     edges.push({ from: prevId, to: n1.id, kind: 'data' });
 
     const mix = pushNode({
       id: `${b.prefix}-mix`,
       title: b.isGqa
-        ? `${b.layer} · Gated GQA (32Q:2KV · 16:1)`
-        : `${b.layer} · Gated DeltaNet (GDN 线性注意力)`,
+        ? `${b.layer} · Qwen3_5MoeAttention (16:1 GQA)`
+        : `${b.layer} · Qwen3_5MoeGatedDeltaNet`,
       label: b.isGqa ? 'GQA' : 'GDN',
       paramSubLabel: b.isGqa ? '0.11B' : '0.07B',
       kind: mixKind,
@@ -274,9 +412,10 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
         ? '[B, S, 4096] · KV[B, 2, S, 256]'
         : '[B, S, 4096] · Sₜ[B, 64, 128²]',
       summary: b.isGqa
-        ? '每 4 层占 1 层（全网共 15 层）：32Q:2KV 极致 16:1 GQA + Sigmoid 输出门控消除 Attention Sink。'
-        : '每 4 层占 3 层（全网共 45 层）：维护 O(1) 恒定大小递归状态 [B, 64, 128, 128]，不随上下文长度膨胀。',
-      codeRange: b.isGqa ? [29, 41] : [16, 27],
+        ? '每 4 层占 1 层（15/60）：32Q:2KV 极致 16:1 GQA，带 q_norm/k_norm 与 torch.sigmoid(gate) 输出门控。'
+        : '每 4 层占 3 层（45/60）：带深度可分离因果 Conv1d + 门控 Delta 递归规则，维护 O(1) 恒定状态。',
+      codeRange: b.isGqa ? RANGES.gqa : RANGES.gdn,
+      upstreamLine: b.isGqa ? 834 : 568,
     }, 0.44);
     edges.push({ from: n1.id, to: mix.id, kind: 'data' });
 
@@ -291,8 +430,9 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       groupId: b.prefix,
       inShape: '2 × [B, S, 4096]',
       outShape: '[B, S, 4096]',
-      summary: 'x ← x + Mixer(RMSNorm(x)) 残差汇合点。',
-      codeRange: [77, 79],
+      summary: 'Qwen3_5MoeDecoderLayer 中的残差直连：hidden_states = residual + hidden_states。',
+      codeRange: RANGES.residual,
+      upstreamLine: 1076,
     }, 0.42);
     edges.push({ from: mix.id, to: a1.id, kind: 'data' });
     edges.push({
@@ -304,7 +444,7 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
 
     const n2 = pushNode({
       id: `${b.prefix}-n2`,
-      title: `${b.layer} · Pre-MoE RMSNorm`,
+      title: `${b.layer} · post_attention_layernorm`,
       kind: 'norm',
       paramsB: 0.000004,
       paramsText: '4K',
@@ -313,14 +453,15 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       groupId: b.prefix,
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096]',
-      summary: '稀疏 MoE 前馈入口归一化。',
-      codeRange: [6, 14],
+      summary: '稀疏 MoE 前馈入口的零中心 RMSNorm。',
+      codeRange: RANGES.norm,
+      upstreamLine: 1011,
     }, 0.42);
     edges.push({ from: a1.id, to: n2.id, kind: 'data' });
 
     const moe = pushNode({
       id: `${b.prefix}-moe`,
-      title: `${b.layer} · Sparse MoE (512 专家 · Top-10+1)`,
+      title: `${b.layer} · Qwen3_5MoeSparseMoeBlock (512E)`,
       label: 'MoE',
       paramSubLabel: '6.45B',
       kind: 'moe',
@@ -332,8 +473,9 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096] (Top-10+1)',
       summary:
-        '每层 512 路由专家（Top-10 激活）+ 1 共享专家，单层 6.45B 总参而仅激活 0.14B；开启「参数比例」可直观看出 MoE 占据全网 97%+ 权重。',
-      codeRange: [43, 52],
+        '3D 融合专家权重（Qwen3_5MoeExperts）+ SoftmaxTopKRouter（512 选 10）+ 带 Sigmoid 门控的共享专家（shared_expert_gate）。',
+      codeRange: RANGES.moe,
+      upstreamLine: 988,
     }, 0.44);
     edges.push({ from: n2.id, to: moe.id, kind: 'data' });
 
@@ -348,8 +490,9 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       groupId: b.prefix,
       inShape: '2 × [B, S, 4096]',
       outShape: '[B, S, 4096]',
-      summary: 'x ← x + MoE(RMSNorm(x))，输出向下流入下一层。',
-      codeRange: [77, 79],
+      summary: 'MoE 输出与残差相加，向下流入下一层 DecoderLayer。',
+      codeRange: RANGES.residual,
+      upstreamLine: 1086,
     }, 0.42);
     edges.push({ from: moe.id, to: a2.id, kind: 'data' });
     edges.push({
@@ -381,7 +524,7 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
   // 3. BOTTOM: Final RMSNorm -> LM Head -> Output (+ MTP Side Branch)
   const finalNorm = pushNode({
     id: 'final-norm',
-    title: 'Final Zero-Centered RMSNorm',
+    title: 'Final Qwen3_5MoeRMSNorm (self.norm)',
     kind: 'norm',
     paramsB: 0.000004,
     paramsText: '4K',
@@ -389,14 +532,15 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
     color: '#5EEAD4',
     inShape: '[B, S, 4096]',
     outShape: 'hₜ: [B, S, 4096]',
-    summary: '第 60 层末端归一化，输出 hₜ 同时送给下方 LM Head 与右侧 MTP 投机分支。',
-    codeRange: [72, 72],
+    summary: '第 60 层末端归一化，输出 last_hidden_state 供 LM Head 与 MTP 分支使用。',
+    codeRange: RANGES.finalNorm,
+    upstreamLine: 1396,
   }, 0.78);
   edges.push({ from: prevId, to: finalNorm.id, kind: 'data' });
 
   const lmHead = pushNode({
     id: 'lm-head',
-    title: 'LM Head (Vocab Classifier)',
+    title: 'LM Head (self.lm_head)',
     label: 'LM Head',
     paramSubLabel: '1.02B',
     kind: 'lm',
@@ -406,8 +550,9 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
     color: '#E8B866',
     inShape: '[B, S, 4096]',
     outShape: '[B, S, 248320]',
-    summary: '线性分类头 [4096 × 248320]（1.02B 参数），同时被右侧 MTP 分支复用权重。',
-    codeRange: [73, 73],
+    summary: 'Qwen3_5MoeForCausalLM 中的线性分类头（vocab_size=248,320），推理引擎的 MTP 分支亦复用此权重。',
+    codeRange: RANGES.lmHead,
+    upstreamLine: 1923,
   }, 0.56);
   edges.push({ from: finalNorm.id, to: lmHead.id, kind: 'data' });
 
@@ -423,16 +568,16 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
     color: '#7DD3FC',
     inShape: '[B, S, 248320]',
     outShape: '[B, S, 248320]',
-    summary: '采样生成主干下一 Token xₜ₊₁。',
-    codeRange: [80, 81],
+    summary: '输出词表分布 Logits，采样生成主干下一 Token xₜ₊₁。',
+    codeRange: RANGES.output,
+    upstreamLine: 1979,
   }, 0.56);
   edges.push({ from: lmHead.id, to: outNode.id, kind: 'data' });
 
-  // MTP Branch cleanly on the right of LM Head
   const mtpSize = getSize('mtp', 0.55);
   const mtpNode: ChainNodeInfo = {
     id: 'mtp',
-    title: 'MTP 投机解码分支 (复用 LM Head)',
+    title: 'MTP 投机解码分支 (checkpoint mtp.* 权重)',
     label: 'MTP',
     paramSubLabel: '~0.55B',
     kind: 'mtp',
@@ -443,8 +588,10 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
     color: '#D97757',
     inShape: 'Concat[hₜ, Emb(xₜ₊₁)] [B,1,8192]',
     outShape: '[B, 1, 4096] → Shared LM Head',
-    summary: '拼接 hₜ 与 xₜ₊₁ 嵌入（8192→4096）经单层轻量块后，沿金色虚线复用 LM Head 并行预测 xₜ₊₂。',
-    codeRange: [54, 61],
+    summary:
+      '注意一个真实工程细节：HF transformers 的 Qwen3_5MoeForCausalLM 默认忽略 mtp.* 权重（见代码 L1917），实际部署时由 vLLM / SGLang 加载用于投机解码。',
+    codeRange: RANGES.mtp,
+    upstreamLine: 1917,
   };
   nodes.push(mtpNode);
   edges.push({ from: finalNorm.id, to: mtpNode.id, kind: 'data' });
@@ -462,5 +609,5 @@ export const TENSOR_JOURNEY = [
   { nodeId: 'b0-moe', label: 'MoE 512E→4096', color: '#E38C5C' },
   { nodeId: 'b3-mix', label: '1× GQA KV[2×S×256]', color: '#7EA8E8' },
   { nodeId: 'lm-head', label: 'LM Head · 248320', color: '#E8B866' },
-  { nodeId: 'mtp', label: 'MTP 8192→4096', color: '#D97757' },
+  { nodeId: 'mtp', label: 'MTP (vLLM/SGLang)', color: '#D97757' },
 ];

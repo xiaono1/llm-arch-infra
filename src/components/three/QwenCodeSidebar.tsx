@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { Code2, Lock, X } from 'lucide-react';
+import { Code2, ExternalLink, Lock, X } from 'lucide-react';
 import {
   QWEN35_CHAIN_NODES,
   QWEN35_PYTORCH_CODE,
+  TRANSFORMERS_SOURCE_URL,
   type ChainNodeInfo,
 } from '../../data/qwen35Chain';
 
@@ -95,14 +96,30 @@ export function QwenCodeSidebar({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1 rounded hover:bg-white/[0.07] text-[#5E6570] hover:text-[#F4F1EA] transition-colors cursor-pointer"
-          title="收起代码侧边栏"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <a
+            href={
+              selectedNode
+                ? `${TRANSFORMERS_SOURCE_URL}#L${selectedNode.upstreamLine}`
+                : TRANSFORMERS_SOURCE_URL
+            }
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] font-mono text-[9.5px] text-[#9399A2] hover:text-[#F4F1EA] transition-colors"
+            title="在 huggingface/transformers 仓库中打开完整源码"
+          >
+            <span>HF 源码</span>
+            <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded hover:bg-white/[0.07] text-[#5E6570] hover:text-[#F4F1EA] transition-colors cursor-pointer"
+            title="收起代码侧边栏"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Active Definition Banner */}
@@ -116,7 +133,7 @@ export function QwenCodeSidebar({
               </span>
             </span>
             <span className="text-[#D97757] shrink-0">
-              L{selectedNode.codeRange[0]}–L{selectedNode.codeRange[1]}
+              upstream L{selectedNode.upstreamLine}
             </span>
           </>
         ) : (
