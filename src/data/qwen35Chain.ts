@@ -605,12 +605,17 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
 
 export const QWEN35_CHAIN_NODES = buildQwen35VerticalChain(false).nodes;
 
-export const TENSOR_JOURNEY = [
-  { nodeId: 'input', label: 'B×S', color: '#7DD3FC' },
-  { nodeId: 'embed', label: 'Embed · 4096', color: '#E879A9' },
-  { nodeId: 'b0-mix', label: '3× GDN Sₜ[64×128²]', color: '#52C79A' },
-  { nodeId: 'b0-moe', label: 'MoE 512E→4096', color: '#E38C5C' },
-  { nodeId: 'b3-mix', label: '1× GQA KV[2×S×256]', color: '#7EA8E8' },
-  { nodeId: 'lm-head', label: 'LM Head · 248320', color: '#E8B866' },
-  { nodeId: 'mtp', label: 'MTP (可选·×k)', color: '#D97757' },
+export const TENSOR_JOURNEY: {
+  nodeId: string;
+  label: string;
+  color: string;
+  join?: 'arrow' | 'plus';
+}[] = [
+  { nodeId: 'input', label: 'Input [B,S]', color: '#7DD3FC' },
+  { nodeId: 'embed', label: 'Embed · 4096', color: '#E879A9', join: 'arrow' },
+  { nodeId: 'b0-mix', label: '3× GDN (2MB/L)', color: '#52C79A', join: 'arrow' },
+  { nodeId: 'b3-mix', label: '1× GQA (KV 2KB/T)', color: '#7EA8E8', join: 'arrow' },
+  { nodeId: 'b3-moe', label: 'MoE (10/512+1)', color: '#E38C5C', join: 'arrow' },
+  { nodeId: 'lm-head', label: 'LM Head · 248K', color: '#E8B866', join: 'arrow' },
+  { nodeId: 'mtp', label: 'MTP (可选·×k)', color: '#D97757', join: 'plus' },
 ];

@@ -276,7 +276,7 @@ export function Hero() {
                 href="#lab-3d"
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#F4F1EA] hover:bg-white text-[#08090A] text-[13px] font-medium transition-colors"
               >
-                <span>进入 Qwen3.5 3D 透视</span>
+                <span>进入 3D 架构透视</span>
                 <ArrowDownRight className="w-4 h-4" />
               </a>
               <a

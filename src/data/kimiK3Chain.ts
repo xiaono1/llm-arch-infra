@@ -853,13 +853,18 @@ export const KIMI_K3_CHAIN_EDGES = BUILT.edges;
 export const KIMI_K3_CHAIN_GROUPS = BUILT.groups;
 export const KIMI_K3_OUTER_BRACKET = BUILT.outerBracket;
 
-export const KIMI_TENSOR_JOURNEY = [
-  { id: 'moonvit', label: 'MoonViT-V2', shape: '[N, 1024]' },
-  { id: 'embed', label: 'Embed', shape: '[B, S, 7168]' },
-  { id: 'l0_mlp', label: 'L0 Dense', shape: '33,792 SiTU' },
-  { id: 'l1_ar1', label: 'AttnRes', shape: '8× Block' },
-  { id: 'l1_mix', label: 'KDA ×69', shape: 'State 3MB/L' },
-  { id: 'l4_mix', label: 'MLA ×24', shape: 'KV 576d' },
-  { id: 'l4_moe', label: 'LatentMoE', shape: '16/896+2' },
-  { id: 'lm_head', label: 'LM Head', shape: '[B, S, 163K]' },
-] as const;
+export const KIMI_TENSOR_JOURNEY: {
+  id: string;
+  label: string;
+  color: string;
+  join?: 'arrow' | 'plus';
+}[] = [
+  { id: 'moonvit', label: 'MoonViT-V2', color: '#60A5FA' },
+  { id: 'embed', label: 'Embed · 7168', color: '#E07A9F', join: 'plus' },
+  { id: 'l0_mlp', label: 'L0 KDA+Dense', color: '#E5957A', join: 'arrow' },
+  { id: 'l1_ar1', label: 'Block AttnRes', color: '#C084FC', join: 'arrow' },
+  { id: 'l1_mix', label: '3× KDA (3MB/L)', color: '#38B28E', join: 'arrow' },
+  { id: 'l4_mix', label: '1× MLA (576d)', color: '#5B93E6', join: 'arrow' },
+  { id: 'l4_moe', label: 'LatentMoE (16/896+2)', color: '#E38C5C', join: 'arrow' },
+  { id: 'lm_head', label: 'LM Head · 163K', color: '#E8B866', join: 'arrow' },
+];

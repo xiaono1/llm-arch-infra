@@ -46,17 +46,6 @@ const KIMI_KV_PRESETS: Record<Exclude<KvSimPreset, 'auto'>, { mlaGB: string }> =
   '1M': { mlaGB: '28.31 GB' },
 };
 
-const KIMI_JOURNEY_COLORS: Record<string, string> = {
-  moonvit: '#60A5FA',
-  embed: '#E07A9F',
-  l0_mlp: '#E5957A',
-  l1_ar1: '#C084FC',
-  l1_mix: '#38B28E',
-  l4_mix: '#5B93E6',
-  l4_moe: '#E38C5C',
-  lm_head: '#E8B866',
-};
-
 export function ArchitectureLab3D() {
   const [activeModel, setActiveModel] = useState<ActiveModel>('qwen35');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -112,7 +101,7 @@ export function ArchitectureLab3D() {
             <h2 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-[#F4F1EA]">
               {isKimi
                 ? 'Kimi K3 (2.8T-A104B) 3D 结构图'
-                : 'Qwen3.5-397B-A17B 3D 结构图'}
+                : 'Qwen3.5 (397B-A17B) 3D 结构图'}
             </h2>
           </div>
 
@@ -174,8 +163,8 @@ export function ArchitectureLab3D() {
               <span className="text-[#5E6570]">·</span>
               <span className="text-[#9399A2]">
                 {isKimi
-                  ? '2.8T 总参 / 104B 激活 · MXFP4 LatentMoE · 左键旋转 · 右键平移 · 滚轮缩放'
-                  : '397B 总参 / 17B 激活 · 左键旋转 · 右键平移 · 滚轮缩放'}
+                  ? '2.8T 总参 / 104B 激活 · MXFP4 LatentMoE'
+                  : '397B 总参 / 17B 激活 · GDN + GQA'}
               </span>
             </div>
 
@@ -267,6 +256,37 @@ export function ArchitectureLab3D() {
             )}
 
             <div className="relative flex-1 min-w-0">
+              {/* Prominent Floating Controls Hint Badge (Top-Left of 3D Viewport) */}
+              <div className="pointer-events-none select-none absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 rounded-lg bg-[#0A0D13]/88 border border-white/[0.14] px-2.5 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.55)] font-mono text-[10.5px] text-[#C8CDD5]">
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-white/[0.09] border border-white/[0.16] text-[#F4F1EA] text-[9.5px]">
+                    左键拖动
+                  </kbd>
+                  <span>旋转</span>
+                </span>
+                <span className="text-white/20">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-white/[0.09] border border-white/[0.16] text-[#F4F1EA] text-[9.5px]">
+                    中键按住
+                  </kbd>
+                  <span>平移</span>
+                </span>
+                <span className="text-white/20">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-white/[0.09] border border-white/[0.16] text-[#F4F1EA] text-[9.5px]">
+                    滚轮
+                  </kbd>
+                  <span>缩放</span>
+                </span>
+                <span className="hidden sm:inline text-white/20">·</span>
+                <span className="hidden sm:inline-flex items-center gap-1">
+                  <kbd className="px-1.5 py-0.5 rounded bg-[#D97757]/20 border border-[#D97757]/40 text-[#F4F1EA] text-[9.5px]">
+                    点击模块
+                  </kbd>
+                  <span>详情与源码</span>
+                </span>
+              </div>
+
               <Suspense
                 fallback={
                   <div className="h-[580px] sm:h-[640px] flex items-center justify-center font-mono text-[12px] text-[#9399A2]">
@@ -398,11 +418,18 @@ export function ArchitectureLab3D() {
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
               <span className="text-[#5E6570] mr-1">张量旅程</span>
               {isKimi
-                ? KIMI_TENSOR_JOURNEY.map((stop, idx) => {
+                ? KIMI_TENSOR_JOURNEY.map((stop) => {
                     const active = selectedId === stop.id;
-                    const stopColor = KIMI_JOURNEY_COLORS[stop.id] ?? '#9399A2';
                     return (
                       <div key={stop.id} className="flex items-center gap-1">
+                        {stop.join === 'arrow' && (
+                          <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                        )}
+                        {stop.join === 'plus' && (
+                          <span className="text-[11px] font-semibold text-[#64748B] px-0.5">
+                            +
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => setSelectedId(active ? null : stop.id)}
@@ -412,20 +439,25 @@ export function ArchitectureLab3D() {
                               : 'bg-white/[0.025] border-white/[0.07] text-[#9399A2] hover:text-[#F4F1EA]'
                           }`}
                         >
-                          <span style={{ color: active ? '#F4F1EA' : stopColor }}>
+                          <span style={{ color: active ? '#F4F1EA' : stop.color }}>
                             {stop.label}
                           </span>
                         </button>
-                        {idx < KIMI_TENSOR_JOURNEY.length - 1 && (
-                          <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
-                        )}
                       </div>
                     );
                   })
-                : QWEN_TENSOR_JOURNEY.map((stop, idx) => {
+                : QWEN_TENSOR_JOURNEY.map((stop) => {
                     const active = selectedId === stop.nodeId;
                     return (
                       <div key={stop.nodeId} className="flex items-center gap-1">
+                        {stop.join === 'arrow' && (
+                          <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                        )}
+                        {stop.join === 'plus' && (
+                          <span className="text-[11px] font-semibold text-[#D97757]/80 px-0.5">
+                            +
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => setSelectedId(active ? null : stop.nodeId)}
@@ -439,9 +471,6 @@ export function ArchitectureLab3D() {
                             {stop.label}
                           </span>
                         </button>
-                        {idx < QWEN_TENSOR_JOURNEY.length - 1 && (
-                          <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
-                        )}
                       </div>
                     );
                   })}
