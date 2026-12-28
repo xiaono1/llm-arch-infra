@@ -281,7 +281,7 @@ const BALANCED_SIZE: Record<ChainNodeInfo['kind'], [number, number, number]> = {
   norm: [1.55, 0.08, 0.85],
   gdn: [2.05, 0.48, 1.06],
   gqa: [2.15, 0.52, 1.1],
-  moe: [2.45, 0.5, 1.24],
+  moe: [2.48, 0.58, 1.24],
   add: [0.22, 0.22, 0.22],
   lm: [2.05, 0.48, 1.06],
   mtp: [1.45, 0.44, 0.92],

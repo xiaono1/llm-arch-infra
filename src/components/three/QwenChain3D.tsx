@@ -295,12 +295,12 @@ export default function QwenChain3D({
     });
     disposableMats.push(invisibleHitMat);
 
-    // Instanced Multi-Expert MoE tracking (all 4 layers batched into just 2 InstancedMesh draw calls!)
+    // Instanced Multi-Expert MoE tracking (512 true 3D stacked cubes per layer: 16 × 4 × 8!)
     interface ExpertInstanceSpec {
       layerIdx: number;
       cellIdx: number;
       pos: THREE.Vector3;
-      scale: THREE.Vector3;
+      cubeEdge: number;
     }
     const routedExpertInstances: ExpertInstanceSpec[] = [];
     const sharedExpertInstances: { pos: THREE.Vector3; scale: THREE.Vector3 }[] = [];
@@ -346,40 +346,62 @@ export default function QwenChain3D({
         grp.add(new THREE.LineSegments(frameGeom, frameMat));
 
         const layerIdx = moeLayerCounter++;
-        // Exact 1:1 representation of Qwen3.5's 512 fine-grained routed experts (32 × 16 = 512)!
-        const cols = 32;
-        const rows = 16;
-        const padX = w * 0.045;
+        // True 3D stacked cube array: 16 (X) × 4 (Y) × 8 (Z) = 512 exact 1:1:1 routed expert cubes!
+        const cols = 16;
+        const stacks = 4;
+        const depths = 8;
+        const padX = w * 0.04;
+        const padY = h * 0.08;
         const padZ = d * 0.06;
-        const sharedW = w * 0.095;
-        const gapAfterShared = w * 0.035;
 
-        // 1× Always-Active Shared Expert core on the left side (warm gold)
-        const sharedCenterX = -w / 2 + padX + sharedW / 2;
+        // Compact golden Shared Expert cube on the front-left (proportional, not oversized!)
+        const gridWAvail = w - padX * 2;
+        const gridHAvail = h - padY * 2;
+        const gridDAvail = d - padZ * 2;
+        const cubePitch = Math.min(
+          (gridWAvail * 0.87) / cols,
+          gridHAvail / stacks,
+          gridDAvail / depths
+        );
+        const cubeEdge = cubePitch * 0.78;
+        const sharedEdge = cubeEdge * 1.65;
+
+        const totalRoutedW = cols * cubePitch;
+        const totalRoutedH = stacks * cubePitch;
+        const totalRoutedD = depths * cubePitch;
+        const sharedGap = cubePitch * 0.7;
+        const combinedW = sharedEdge + sharedGap + totalRoutedW;
+        const leftEdgeX = -combinedW / 2;
+
+        // 1× Compact Shared Expert cube (anchored cleanly at front-left center)
         sharedExpertInstances.push({
-          pos: new THREE.Vector3(info.pos[0] + sharedCenterX, info.pos[1], info.pos[2]),
-          scale: new THREE.Vector3(sharedW, h * 0.84, d * 0.86),
+          pos: new THREE.Vector3(
+            info.pos[0] + leftEdgeX + sharedEdge / 2,
+            info.pos[1],
+            info.pos[2] + totalRoutedD / 2 - sharedEdge / 2
+          ),
+          scale: new THREE.Vector3(sharedEdge, sharedEdge, sharedEdge),
         });
 
-        // 32 × 16 = 512 miniature Routed Experts in 1 single InstancedMesh draw call
-        const gridStartX = sharedCenterX + sharedW / 2 + gapAfterShared;
-        const gridW = w / 2 - padX - gridStartX;
-        const gridD = d - padZ * 2;
-        const cellW = (gridW / cols) * 0.72;
-        const cellD = (gridD / rows) * 0.72;
-        const cellH = h * 0.78;
+        // 16 × 4 × 8 = 512 true 3D stacked routed expert cubes
+        const gridStartX = leftEdgeX + sharedEdge + sharedGap;
+        const gridStartY = -totalRoutedH / 2;
+        const gridStartZ = -totalRoutedD / 2;
 
         let cellIdx = 0;
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            const cx = gridStartX + ((c + 0.5) / cols) * gridW;
-            const cz = -gridD / 2 + ((r + 0.5) / rows) * gridD;
-            routedExpertInstances.push({
-              layerIdx,
-              cellIdx: cellIdx++,
-              pos: new THREE.Vector3(info.pos[0] + cx, info.pos[1], info.pos[2] + cz),
-              scale: new THREE.Vector3(cellW, cellH, cellD),
-            });
+        for (let y = 0; y < stacks; y++) {
+          for (let z = 0; z < depths; z++) {
+            for (let x = 0; x < cols; x++) {
+              const cx = gridStartX + (x + 0.5) * cubePitch;
+              const cy = gridStartY + (y + 0.5) * cubePitch;
+              const cz = gridStartZ + (z + 0.5) * cubePitch;
+              routedExpertInstances.push({
+                layerIdx,
+                cellIdx: cellIdx++,
+                pos: new THREE.Vector3(info.pos[0] + cx, info.pos[1] + cy, info.pos[2] + cz),
+                cubeEdge,
+              });
+            }
           }
         }
       } else if (info.kind === 'mtp') {
@@ -476,15 +498,14 @@ export default function QwenChain3D({
       });
     });
 
-    // Build the 2 lightweight InstancedMeshes for ALL MoE layers' experts (zero perf overhead!)
+    // Build lightweight InstancedMeshes for ALL MoE layers' 3D stacked cubes:
+    // 1) Compact golden Shared Expert cubes (unlit bright gold)
+    // 2) Dark matte idle routed expert cubes (512 per layer)
+    // 3) Bright unlit glowing Top-10 active cubes (scaled 1.32× so they pop vividly without zooming in!)
     const unitBoxGeom = new THREE.BoxGeometry(1, 1, 1);
     disposableGeoms.push(unitBoxGeom);
 
-    const sharedMat = new THREE.MeshLambertMaterial({
-      color: 0xe8b866,
-      emissive: 0xe8b866,
-      emissiveIntensity: 0.28,
-    });
+    const sharedMat = new THREE.MeshBasicMaterial({ color: 0xf6c973 });
     disposableMats.push(sharedMat);
     const sharedExpertMesh = new THREE.InstancedMesh(
       unitBoxGeom,
@@ -493,6 +514,7 @@ export default function QwenChain3D({
     );
     const instMat4 = new THREE.Matrix4();
     const instQuat = new THREE.Quaternion();
+    const instScaleVec = new THREE.Vector3();
     sharedExpertInstances.forEach((s, i) => {
       instMat4.compose(s.pos, instQuat, s.scale);
       sharedExpertMesh.setMatrixAt(i, instMat4);
@@ -500,47 +522,80 @@ export default function QwenChain3D({
     sharedExpertMesh.instanceMatrix.needsUpdate = true;
     scene.add(sharedExpertMesh);
 
-    const routedMat = new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      emissive: 0x3a1c12,
-      emissiveIntensity: 0.35,
+    const idleRoutedMat = new THREE.MeshLambertMaterial({
+      color: 0x332520,
+      emissive: 0x1a110e,
+      emissiveIntensity: 0.4,
     });
-    disposableMats.push(routedMat);
+    disposableMats.push(idleRoutedMat);
     const routedExpertMesh = new THREE.InstancedMesh(
       unitBoxGeom,
-      routedMat,
+      idleRoutedMat,
       Math.max(1, routedExpertInstances.length)
     );
-    const colIdleExpert = new THREE.Color(0x2d211d);
-    const colActiveExpert = new THREE.Color(0xff9b6b);
-
-    // Exact Top-10 active routed experts out of 512 per layer (10 / 512 = 1.95% routed sparsity!)
-    const sparseSets: Set<number>[] = [
-      new Set([18, 74, 133, 198, 241, 289, 344, 402, 455, 497]),
-      new Set([9, 62, 117, 175, 228, 304, 359, 411, 468, 505]),
-      new Set([31, 88, 146, 205, 267, 319, 372, 429, 476, 501]),
-      new Set([5, 53, 108, 164, 219, 278, 336, 391, 444, 488]),
-      new Set([24, 79, 141, 189, 252, 311, 365, 420, 471, 509]),
-    ];
-    const applySparseExpertColors = (tick: number) => {
-      for (let i = 0; i < routedExpertInstances.length; i++) {
-        const inst = routedExpertInstances[i];
-        const activeSet = sparseSets[(tick + inst.layerIdx) % sparseSets.length];
-        const isActive = activeSet.has(inst.cellIdx);
-        routedExpertMesh.setColorAt(i, isActive ? colActiveExpert : colIdleExpert);
-      }
-      if (routedExpertMesh.instanceColor) {
-        routedExpertMesh.instanceColor.needsUpdate = true;
-      }
-    };
-
     routedExpertInstances.forEach((r, i) => {
-      instMat4.compose(r.pos, instQuat, r.scale);
+      instScaleVec.set(r.cubeEdge, r.cubeEdge, r.cubeEdge);
+      instMat4.compose(r.pos, instQuat, instScaleVec);
       routedExpertMesh.setMatrixAt(i, instMat4);
     });
     routedExpertMesh.instanceMatrix.needsUpdate = true;
-    applySparseExpertColors(0);
     scene.add(routedExpertMesh);
+
+    // Separate unlit bright luminous mesh for the exact Top-10 active routed cubes per layer (4 × 10 = 40 cubes)
+    const activeRoutedMat = new THREE.MeshBasicMaterial({ color: 0xffa66b });
+    disposableMats.push(activeRoutedMat);
+    const activeExpertMesh = new THREE.InstancedMesh(
+      unitBoxGeom,
+      activeRoutedMat,
+      Math.max(1, moeLayerCounter * 10)
+    );
+
+    // Helper: index = y * 128 + z * 16 + x (y∈0..3, z∈0..7 front is z=7, top is y=3)
+    // Choose 10 exact indices per pattern biased toward outer visible faces (front z=7 / top y=3 / right x=15)
+    // so every single glowing Top-10 cube is unmistakably visible even at default full-chain zoom!
+    const idx3 = (x: number, y: number, z: number) => y * 128 + z * 16 + x;
+    const sparseActivePatterns: number[][] = [
+      [
+        idx3(1, 3, 7), idx3(4, 2, 7), idx3(8, 3, 6), idx3(11, 1, 7), idx3(14, 3, 7),
+        idx3(2, 0, 7), idx3(6, 3, 3), idx3(10, 3, 5), idx3(13, 2, 7), idx3(15, 1, 4),
+      ],
+      [
+        idx3(0, 2, 7), idx3(3, 3, 5), idx3(6, 1, 7), idx3(9, 3, 7), idx3(12, 0, 7),
+        idx3(15, 3, 6), idx3(2, 3, 7), idx3(7, 2, 7), idx3(11, 3, 2), idx3(14, 1, 7),
+      ],
+      [
+        idx3(1, 1, 7), idx3(5, 3, 7), idx3(7, 0, 7), idx3(10, 2, 7), idx3(13, 3, 6),
+        idx3(3, 3, 2), idx3(8, 3, 4), idx3(12, 1, 7), idx3(15, 2, 7), idx3(4, 3, 7),
+      ],
+      [
+        idx3(2, 2, 7), idx3(5, 0, 7), idx3(9, 3, 4), idx3(11, 3, 7), idx3(14, 2, 7),
+        idx3(0, 3, 6), idx3(6, 3, 7), idx3(8, 1, 7), idx3(13, 0, 7), idx3(15, 3, 3),
+      ],
+      [
+        idx3(0, 0, 7), idx3(3, 2, 7), idx3(7, 3, 7), idx3(10, 1, 7), idx3(12, 3, 5),
+        idx3(14, 3, 2), idx3(2, 3, 4), idx3(5, 1, 7), idx3(9, 2, 7), idx3(15, 0, 6),
+      ],
+    ];
+
+    const applySparseExpertColors = (tick: number) => {
+      let writeIdx = 0;
+      for (let layer = 0; layer < moeLayerCounter; layer++) {
+        const pat = sparseActivePatterns[(tick + layer) % sparseActivePatterns.length];
+        const layerBase = layer * 512;
+        for (let k = 0; k < pat.length; k++) {
+          const inst = routedExpertInstances[layerBase + pat[k]];
+          if (!inst) continue;
+          const popEdge = inst.cubeEdge * 1.32;
+          instScaleVec.set(popEdge, popEdge, popEdge);
+          instMat4.compose(inst.pos, instQuat, instScaleVec);
+          activeExpertMesh.setMatrixAt(writeIdx++, instMat4);
+        }
+      }
+      activeExpertMesh.instanceMatrix.needsUpdate = true;
+    };
+
+    applySparseExpertColors(0);
+    scene.add(activeExpertMesh);
 
     // =========================================================================
     // 3. BATCHED LINES + PRE-BAKED O(1) PARTICLE LUT + TRUE PRE-NORM RESIDUALS
