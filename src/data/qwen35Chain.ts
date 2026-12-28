@@ -474,7 +474,7 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096] (Top-10+1)',
       summary:
-        '3D 融合专家权重（Qwen3_5MoeExperts）+ SoftmaxTopKRouter（512 选 10）+ 带 Sigmoid 门控的共享专家（shared_expert_gate）。',
+        '每层包含 512 个细粒度路由专家（每 Token 激活 Top-10）与 1 个门控共享专家，单层总参 6.45B、激活仅 0.14B，在集群推理中依赖专家并行（EP）与 All-to-All 通信重叠。',
       codeRange: RANGES.moe,
       upstreamLine: 988,
     }, 0.44);
@@ -579,19 +579,19 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
   const mtpSize = getSize('mtp', 0.55);
   const mtpNode: ChainNodeInfo = {
     id: 'mtp',
-    title: 'MTP 串行投机解码旁路（推理可选 · 链式展开 ×k 步）',
+    title: 'MTP 投机解码模块（可选 · 共享 LM Head）',
     label: 'MTP (可选·×k)',
     paramSubLabel: '~0.55B',
     kind: 'mtp',
     paramsB: 0.55,
-    paramsText: '1 层权重 (~0.55B) · 推理可递归串行 k 步',
+    paramsText: '1 层权重 (~0.55B) · 支持串行展开 k 步',
     pos: [scaleByParams ? 3.25 : 2.95, lmHead.pos[1], 0],
     size: mtpSize,
     color: '#D97757',
-    inShape: 'hₜ → hₜ¹ → … → hₜᵏ (串行链式)',
-    outShape: '逐级预测 xₜ₊₂ … xₜ₊ₖ₊₁ (共享 LM Head)',
+    inShape: 'hₜ → hₜ¹ → … → hₜᵏ',
+    outShape: 'xₜ₊₂ … xₜ₊ₖ₊₁ (Shared LM Head)',
     summary:
-      '虚线表示推理阶段完全可选（标准自回归推理可关闭；vLLM/SGLang 开启投机解码时启用）。各步之间是严格串行链状关系而非并行，且不限于 3 步——Qwen3.5 权重内置 1 层 MTP 模块（mtp_num_hidden_layers=1），推理引擎按需沿右侧虚线自环递归串联 k 步（k=1,2,3…）并复用主干 LM Head。',
+      '串行多 Token 预测分支（checkpoint 内置 1 层 MTP 权重）。训练期提供多步规划监督；推理期作为可选投机解码模块，由 vLLM / SGLang 沿链递归展开 k 步并复用主干 LM Head，提升低 Batch 解码吞吐。',
     codeRange: RANGES.mtp,
     upstreamLine: 1917,
   };
