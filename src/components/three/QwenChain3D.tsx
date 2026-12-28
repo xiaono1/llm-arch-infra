@@ -244,7 +244,7 @@ export default function QwenChain3D({
     // 1. LEFT-SIDE OUTER "3:1 重复 × 15 次" BRACKET + PER-LAYER FRAMES
     // =========================================================================
     const frameMinX = scaleByParams ? -2.35 : -1.55;
-    const frameMaxX = scaleByParams ? 3.15 : 2.35;
+    const frameMaxX = scaleByParams ? 3.35 : 2.58;
 
     // Place outer repeat bracket cleanly on the LEFT side (-X), outside the left node pills
     {
@@ -275,23 +275,75 @@ export default function QwenChain3D({
       scene.add(sprite);
     }
 
+    // Per-Layer CAD Blueprint Enclosures: solid 90° corner L-brackets + ISO long-dash-dot (—— · —— · ——)
+    const appendDashDotSpan = (
+      out: number[],
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      z: number
+    ) => {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.01) return;
+      const ux = dx / len;
+      const uy = dy / len;
+
+      const cornerArm = Math.min(0.36, len * 0.22);
+      out.push(x1, y1, z, x1 + ux * cornerArm, y1 + uy * cornerArm, z);
+      out.push(x2 - ux * cornerArm, y2 - uy * cornerArm, z, x2, y2, z);
+
+      const start = cornerArm + 0.14;
+      const end = len - cornerArm - 0.14;
+      if (end <= start) return;
+
+      const pattern: [number, boolean][] = [
+        [0.07, true],
+        [0.14, false],
+        [0.58, true],
+        [0.14, false],
+      ];
+      let cursor = start;
+      let pIdx = 0;
+      while (cursor < end) {
+        const [segLen, draw] = pattern[pIdx % pattern.length];
+        const next = Math.min(cursor + segLen, end);
+        if (draw && next - cursor > 0.02) {
+          out.push(
+            x1 + ux * cursor,
+            y1 + uy * cursor,
+            z,
+            x1 + ux * next,
+            y1 + uy * next,
+            z
+          );
+        }
+        cursor = next;
+        pIdx++;
+      }
+    };
+
     groups.forEach((g) => {
       const col = new THREE.Color(g.color);
-      const z = -1.25;
+      const z = -1.05;
+      const segs: number[] = [];
+      appendDashDotSpan(segs, frameMinX, g.maxY, frameMaxX, g.maxY, z);
+      appendDashDotSpan(segs, frameMaxX, g.maxY, frameMaxX, g.minY, z);
+      appendDashDotSpan(segs, frameMaxX, g.minY, frameMinX, g.minY, z);
+      appendDashDotSpan(segs, frameMinX, g.minY, frameMinX, g.maxY, z);
 
-      const outlineGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(frameMinX, g.maxY, z),
-        new THREE.Vector3(frameMaxX, g.maxY, z),
-        new THREE.Vector3(frameMaxX, g.minY, z),
-        new THREE.Vector3(frameMinX, g.minY, z),
-        new THREE.Vector3(frameMinX, g.maxY, z),
-      ]);
+      const outlineGeom = new THREE.BufferGeometry();
+      outlineGeom.setAttribute('position', new THREE.Float32BufferAttribute(segs, 3));
       const outlineMat = new THREE.LineBasicMaterial({
-        color: col.clone().multiplyScalar(0.38),
+        color: col.clone().multiplyScalar(0.88),
+        transparent: true,
+        opacity: 0.72,
       });
       disposableGeoms.push(outlineGeom);
       disposableMats.push(outlineMat);
-      scene.add(new THREE.Line(outlineGeom, outlineMat));
+      scene.add(new THREE.LineSegments(outlineGeom, outlineMat));
 
       const { sprite, tex, mat } = createPillSprite(
         g.title,
