@@ -1068,6 +1068,7 @@ export default function QwenChain3D({
     let autoMaxOscillations = 0;
     let kvScanDir: -1 | 1 = -1; // -1: HBM read (tail -> GQA), +1: append write (GQA -> tail)
     let kvScanX = kvStartX + 0.16;
+    let kvBallCurScale = 0.85;
     const KV_READ_SPEED = 7.5; // Constant HBM read bandwidth velocity (world units/sec)
     const KV_WRITE_SPEED = 10.5; // New token KV write-out velocity (world units/sec)
     const kvMat4 = new THREE.Matrix4();
@@ -1164,24 +1165,11 @@ export default function QwenChain3D({
         else if (preset === '1M') activeBlocks = 16;
         else activeBlocks = autoKvBlocks;
 
-        // Gentle in-place update pulse on fixed O(1) GDN State cubes + fast O(1) on-line scan balls!
-        const pulse = 0.2 + Math.abs(Math.sin(playT * 2.8)) * 0.45;
-        for (let i = 0; i < gdnStateMats.length; i++) {
-          gdnStateMats[i].emissiveIntensity = pulse;
-          const sc = 1 + Math.sin(playT * 2.8 + i * 0.8) * 0.03;
-          gdnStateMeshes[i].scale.set(sc, sc, sc);
-        }
-        for (let i = 0; i < gdnScanTracks.length; i++) {
-          const tr = gdnScanTracks[i];
-          // Fast ping-pong read/write directly along the short O(1) conduit line (y = tr.y, z = 0)
-          const u = 0.5 + 0.5 * Math.sin(playT * 4.2 + i * 1.1);
-          const x = tr.startX + u * (tr.endX - tr.startX);
-          tr.ball.position.set(x, tr.y, 0);
-        }
-
         // HBM Read/Write Oscillating Scan Ball riding DEAD-CENTER ON the KV rail line (y = gqaY, z = 0)!
         // 1. Read pass (-1): sweeps full KV Cache -> GQA (time grows O(N) with context length!)
         // 2. Write pass (+1): bounces GQA -> tail; in 'auto' mode, deposits the next KV block UPON ARRIVAL!
+        // 3. Ball diameter itself swells smoothly as KV Cache grows (visualizing growing HBM payload!)
+        let syncU = 0;
         if (kvScanBall) {
           const isGrowingAuto = preset === 'auto' && autoKvBlocks < KV_MAX_BLOCKS;
           const rightTargetX = isGrowingAuto
@@ -1214,6 +1202,7 @@ export default function QwenChain3D({
                     autoMaxOscillations = 0;
                     activeBlocks = 1;
                     kvScanX = kvStartX + 0.16;
+                    kvBallCurScale = 0.85;
                     kvScanDir = -1;
                   } else {
                     kvScanDir = -1;
@@ -1225,7 +1214,28 @@ export default function QwenChain3D({
             }
           }
 
+          const span = Math.max(0.001, rightTargetX - gqaRightEdgeX);
+          syncU = THREE.MathUtils.clamp((kvScanX - gqaRightEdgeX) / span, 0, 1);
+
+          // Grow GQA scan ball smoothly from 0.85x (4K) up to 1.90x (1M) to reflect larger HBM transfer payload
+          const targetBallScale = 0.85 + ((activeBlocks - 1) / (KV_MAX_BLOCKS - 1)) * 1.05;
+          kvBallCurScale = THREE.MathUtils.lerp(kvBallCurScale, targetBallScale, 0.14);
+          kvScanBall.scale.set(kvBallCurScale, kvBallCurScale, kvBallCurScale);
           kvScanBall.position.set(kvScanX, gqaY, 0);
+        }
+
+        // Synchronize all 3 GDN State scan balls & cube pulses in EXACT lockstep with GQA's decode step rhythm!
+        // While GQA's scan ball grows bigger and travels further, GDN's balls stay compact O(1) on the same cadence.
+        const gdnPulse = 0.18 + syncU * 0.48;
+        const gdnCubeScale = 1 + syncU * 0.04;
+        for (let i = 0; i < gdnStateMats.length; i++) {
+          gdnStateMats[i].emissiveIntensity = gdnPulse;
+          gdnStateMeshes[i].scale.set(gdnCubeScale, gdnCubeScale, gdnCubeScale);
+        }
+        for (let i = 0; i < gdnScanTracks.length; i++) {
+          const tr = gdnScanTracks[i];
+          const x = tr.startX + syncU * (tr.endX - tr.startX);
+          tr.ball.position.set(x, tr.y, 0);
         }
 
         if (activeBlocks !== lastReportedKvBlocks) {

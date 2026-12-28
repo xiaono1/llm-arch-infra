@@ -207,7 +207,10 @@ export function ArchitectureLab3D() {
                       );
                     })}
                   </div>
-                  <div className="flex items-center gap-2.5 text-[10px] tabular-nums">
+                  <div className="flex items-center gap-2 text-[10px] tabular-nums">
+                    <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.1] text-[#C8CDD5]">
+                      BF16 · B=1
+                    </span>
                     <span className="text-[#52C79A]">45L GDN: 0.09 GB (恒定)</span>
                     <span className="text-[#5E6570]">·</span>
                     <span className="text-[#7EA8E8]">
