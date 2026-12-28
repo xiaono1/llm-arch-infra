@@ -346,26 +346,27 @@ export default function QwenChain3D({
         grp.add(new THREE.LineSegments(frameGeom, frameMat));
 
         const layerIdx = moeLayerCounter++;
-        const cols = 6;
-        const rows = 3;
-        const padX = w * 0.06;
-        const padZ = d * 0.08;
-        const sharedW = w * 0.14;
-        const gapAfterShared = w * 0.04;
+        // Exact 1:1 representation of Qwen3.5's 512 fine-grained routed experts (32 × 16 = 512)!
+        const cols = 32;
+        const rows = 16;
+        const padX = w * 0.045;
+        const padZ = d * 0.06;
+        const sharedW = w * 0.095;
+        const gapAfterShared = w * 0.035;
 
-        // 1× Always-Active Shared Expert bar on the left side (warm gold)
+        // 1× Always-Active Shared Expert core on the left side (warm gold)
         const sharedCenterX = -w / 2 + padX + sharedW / 2;
         sharedExpertInstances.push({
           pos: new THREE.Vector3(info.pos[0] + sharedCenterX, info.pos[1], info.pos[2]),
-          scale: new THREE.Vector3(sharedW, h * 0.84, d * 0.82),
+          scale: new THREE.Vector3(sharedW, h * 0.84, d * 0.86),
         });
 
-        // 6×3 = 18 miniature fine-grained Routed Experts occupying the rest of the MoE block
+        // 32 × 16 = 512 miniature Routed Experts in 1 single InstancedMesh draw call
         const gridStartX = sharedCenterX + sharedW / 2 + gapAfterShared;
         const gridW = w / 2 - padX - gridStartX;
         const gridD = d - padZ * 2;
-        const cellW = (gridW / cols) * 0.78;
-        const cellD = (gridD / rows) * 0.74;
+        const cellW = (gridW / cols) * 0.72;
+        const cellD = (gridD / rows) * 0.72;
         const cellH = h * 0.78;
 
         let cellIdx = 0;
@@ -510,22 +511,22 @@ export default function QwenChain3D({
       routedMat,
       Math.max(1, routedExpertInstances.length)
     );
-    const colIdleExpert = new THREE.Color(0x3a2b27);
-    const colActiveExpert = new THREE.Color(0xee8a5c);
+    const colIdleExpert = new THREE.Color(0x2d211d);
+    const colActiveExpert = new THREE.Color(0xff9b6b);
 
-    // Deterministic sparse activation subsets per tick (3 active out of 18 per layer ≈ high sparsity!)
-    const sparsePatterns = [
-      [1, 7, 14],
-      [4, 10, 16],
-      [2, 8, 12],
-      [0, 11, 15],
-      [3, 9, 17],
+    // Exact Top-10 active routed experts out of 512 per layer (10 / 512 = 1.95% routed sparsity!)
+    const sparseSets: Set<number>[] = [
+      new Set([18, 74, 133, 198, 241, 289, 344, 402, 455, 497]),
+      new Set([9, 62, 117, 175, 228, 304, 359, 411, 468, 505]),
+      new Set([31, 88, 146, 205, 267, 319, 372, 429, 476, 501]),
+      new Set([5, 53, 108, 164, 219, 278, 336, 391, 444, 488]),
+      new Set([24, 79, 141, 189, 252, 311, 365, 420, 471, 509]),
     ];
     const applySparseExpertColors = (tick: number) => {
       for (let i = 0; i < routedExpertInstances.length; i++) {
         const inst = routedExpertInstances[i];
-        const pat = sparsePatterns[(tick + inst.layerIdx) % sparsePatterns.length];
-        const isActive = pat.includes(inst.cellIdx);
+        const activeSet = sparseSets[(tick + inst.layerIdx) % sparseSets.length];
+        const isActive = activeSet.has(inst.cellIdx);
         routedExpertMesh.setColorAt(i, isActive ? colActiveExpert : colIdleExpert);
       }
       if (routedExpertMesh.instanceColor) {
