@@ -322,28 +322,53 @@ export default function KimiK3Chain3D({
       scene.add(sprite);
     }
 
-    // Per-Layer subtle dashed backdrop enclosures (clearly distinct from foreground violet AttnRes bus!)
+    // Per-Layer translucent neutral-slate backdrop cards + left-edge color accent bar
+    // (Clearly reads as a structural container, never competing with violet AttnRes or dashed KV conduits!)
+    const neutralBorderMat = new THREE.LineBasicMaterial({
+      color: 0x475266,
+      transparent: true,
+      opacity: 0.62,
+    });
+    const backdropFillMat = new THREE.MeshBasicMaterial({
+      color: 0x141a26,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    disposableMats.push(neutralBorderMat, backdropFillMat);
+
     KIMI_K3_CHAIN_GROUPS.forEach((g) => {
       const col = new THREE.Color(g.color);
+      const w = frameMaxX - frameMinX;
+      const h = g.maxY - g.minY;
+      const cy = (g.maxY + g.minY) / 2;
+
+      // Subtle translucent dark card backdrop
+      const planeGeom = new THREE.PlaneGeometry(w, h);
+      disposableGeoms.push(planeGeom);
+      const planeMesh = new THREE.Mesh(planeGeom, backdropFillMat);
+      planeMesh.position.set((frameMinX + frameMaxX) / 2, cy, -0.78);
+      scene.add(planeMesh);
+
+      // Neutral cool-slate hairline perimeter (top, right, bottom)
       const outlineGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(frameMinX, g.maxY, -0.68),
-        new THREE.Vector3(frameMaxX, g.maxY, -0.68),
-        new THREE.Vector3(frameMaxX, g.minY, -0.68),
-        new THREE.Vector3(frameMinX, g.minY, -0.68),
-        new THREE.Vector3(frameMinX, g.maxY, -0.68),
+        new THREE.Vector3(frameMinX, g.maxY, -0.72),
+        new THREE.Vector3(frameMaxX, g.maxY, -0.72),
+        new THREE.Vector3(frameMaxX, g.minY, -0.72),
+        new THREE.Vector3(frameMinX, g.minY, -0.72),
       ]);
-      const outlineMat = new THREE.LineDashedMaterial({
-        color: col,
-        dashSize: 0.22,
-        gapSize: 0.14,
-        transparent: true,
-        opacity: 0.58,
-      });
       disposableGeoms.push(outlineGeom);
-      disposableMats.push(outlineMat);
-      const outlineLine = new THREE.Line(outlineGeom, outlineMat);
-      outlineLine.computeLineDistances();
-      scene.add(outlineLine);
+      scene.add(new THREE.Line(outlineGeom, neutralBorderMat));
+
+      // Colored left-edge accent bar (far away from right-side AttnRes & KV wires)
+      const accentGeom = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(frameMinX, g.maxY, -0.7),
+        new THREE.Vector3(frameMinX, g.minY, -0.7),
+      ]);
+      const accentMat = new THREE.LineBasicMaterial({ color: col });
+      disposableGeoms.push(accentGeom);
+      disposableMats.push(accentMat);
+      scene.add(new THREE.Line(accentGeom, accentMat));
 
       const { sprite, tex, mat } = createPillSprite(
         g.title,
@@ -354,7 +379,7 @@ export default function KimiK3Chain3D({
       );
       disposableTextures.push(tex);
       disposableMats.push(mat);
-      sprite.position.set((frameMinX + frameMaxX) / 2, g.maxY + 0.04, -0.68);
+      sprite.position.set((frameMinX + frameMaxX) / 2, g.maxY + 0.04, -0.7);
       scene.add(sprite);
     });
 
