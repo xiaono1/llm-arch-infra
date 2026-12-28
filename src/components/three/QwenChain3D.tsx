@@ -87,7 +87,6 @@ interface QwenChain3DProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   scaleByParams: boolean;
-  isPlaying: boolean;
   resetSignal: number;
 }
 
@@ -95,7 +94,6 @@ export default function QwenChain3D({
   selectedId,
   onSelect,
   scaleByParams,
-  isPlaying,
   resetSignal,
 }: QwenChain3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -110,13 +108,11 @@ export default function QwenChain3D({
   const stateRef = useRef({
     selectedId,
     hoveredId,
-    isPlaying,
     onSelect,
   });
   stateRef.current = {
     selectedId,
     hoveredId,
-    isPlaying,
     onSelect,
   };
 
@@ -130,7 +126,7 @@ export default function QwenChain3D({
 
   useEffect(() => {
     wakeLoopRef.current?.();
-  }, [selectedId, hoveredId, isPlaying]);
+  }, [selectedId, hoveredId]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -580,7 +576,6 @@ export default function QwenChain3D({
     // 4. INTERSECTION OBSERVER (0% GPU WHEN SCROLLED OFF-SCREEN!) & RAYCASTER
     // =========================================================================
     let isVisibleInViewport = true;
-    let needsRender = true;
     let animId = 0;
 
     const io = new IntersectionObserver(
@@ -588,7 +583,6 @@ export default function QwenChain3D({
         const vis = entries[0]?.isIntersecting ?? true;
         isVisibleInViewport = vis;
         if (vis) {
-          needsRender = true;
           startLoop();
         }
       },
@@ -611,12 +605,10 @@ export default function QwenChain3D({
     };
 
     const onControlsChange = () => {
-      needsRender = true;
       startLoop();
     };
     const onControlsStart = () => {
       isUserInteracting = true;
-      needsRender = true;
       startLoop();
     };
     const onControlsEnd = () => {
@@ -658,7 +650,6 @@ export default function QwenChain3D({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      needsRender = true;
       startLoop();
     });
     resizeObserver.observe(container);
@@ -670,7 +661,6 @@ export default function QwenChain3D({
     let playT = 0;
     let lastReset = resetRef.current;
     let resetting = false;
-    let idleFrames = 0;
 
     const pPos = new THREE.Vector3();
     const pScaleVec = new THREE.Vector3();
@@ -682,7 +672,7 @@ export default function QwenChain3D({
       if (!isVisibleInViewport) return;
 
       const dt = Math.min(clock.getDelta(), 0.05);
-      const { selectedId: sel, hoveredId: hov, isPlaying: playing } = stateRef.current;
+      const { selectedId: sel, hoveredId: hov } = stateRef.current;
 
       if (resetRef.current !== lastReset) {
         lastReset = resetRef.current;
@@ -691,14 +681,10 @@ export default function QwenChain3D({
       if (resetting) {
         camera.position.lerp(DEFAULT_CAM, 0.14);
         controls.target.lerp(DEFAULT_TARGET, 0.14);
-        needsRender = true;
         if (camera.position.distanceTo(DEFAULT_CAM) < 0.08) resetting = false;
       }
 
-      if (playing) {
-        playT += dt;
-        needsRender = true;
-      }
+      playT += dt;
 
       // Update node highlight state
       nodeVisMap.forEach((nv, id) => {
@@ -711,12 +697,10 @@ export default function QwenChain3D({
             targetEmissive,
             0.2
           );
-          needsRender = true;
         }
         const targetHalo = isSel ? 0.92 : 0;
         if (Math.abs(nv.haloMat.opacity - targetHalo) > 0.005) {
           nv.haloMat.opacity = THREE.MathUtils.lerp(nv.haloMat.opacity, targetHalo, 0.22);
-          needsRender = true;
         }
         if (nv.sprite && nv.baseSpriteScale) {
           const mul = isSel ? 1.12 : isHov ? 1.06 : 1.0;
@@ -727,7 +711,6 @@ export default function QwenChain3D({
               THREE.MathUtils.lerp(nv.sprite.scale.y, nv.baseSpriteScale.y * mul, 0.22),
               1
             );
-            needsRender = true;
           }
         }
       });
@@ -737,7 +720,6 @@ export default function QwenChain3D({
         const p = particles[i];
         const t = (p.phase + playT * p.speed) % 1;
         p.curve.getPointAt(t, pPos);
-        // Smooth fade-in/out near endpoints via scale envelope
         const env = Math.sin(t * Math.PI);
         const s = p.scale * (0.35 + 0.65 * env);
         pScaleVec.set(s, s, s);
@@ -749,26 +731,17 @@ export default function QwenChain3D({
       controls.update();
       renderer.render(scene, camera);
 
-      if (playing || resetting || isUserInteracting || needsRender) {
-        idleFrames = playing || resetting || isUserInteracting ? 0 : idleFrames + 1;
-        needsRender = false;
-        // Let damping settle for ~20 frames after pause/drag before sleeping GPU
-        if (idleFrames < 24) {
-          animId = requestAnimationFrame(step);
-        }
-      }
+      animId = requestAnimationFrame(step);
     };
 
     function startLoop() {
       if (!animId && isVisibleInViewport) {
         clock.getDelta();
-        idleFrames = 0;
         animId = requestAnimationFrame(step);
       }
     }
 
     wakeLoopRef.current = () => {
-      needsRender = true;
       startLoop();
     };
 

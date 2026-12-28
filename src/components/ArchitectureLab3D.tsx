@@ -1,8 +1,6 @@
 import { Suspense, lazy, useState } from 'react';
 import {
   Box,
-  Play,
-  Pause,
   RotateCcw,
   X,
   ArrowRight,
@@ -18,7 +16,6 @@ export function ArchitectureLab3D() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scaleByParams, setScaleByParams] = useState(false);
   const [showCode, setShowCode] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(true);
   const [resetSignal, setResetSignal] = useState(0);
 
   const selectedNode = selectedId
@@ -108,18 +105,6 @@ export function ArchitectureLab3D() {
 
               <button
                 type="button"
-                onClick={() => setIsPlaying((v) => !v)}
-                className="p-1.5 rounded-md bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA] cursor-pointer"
-                title={isPlaying ? '暂停粒子流' : '播放粒子流'}
-              >
-                {isPlaying ? (
-                  <Pause className="w-3.5 h-3.5 text-[#52C79A]" />
-                ) : (
-                  <Play className="w-3.5 h-3.5 text-[#D97757]" />
-                )}
-              </button>
-              <button
-                type="button"
                 onClick={() => setResetSignal((n) => n + 1)}
                 className="p-1.5 rounded-md bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA] cursor-pointer"
                 title="重置视角"
@@ -151,7 +136,6 @@ export function ArchitectureLab3D() {
                   selectedId={selectedId}
                   onSelect={setSelectedId}
                   scaleByParams={scaleByParams}
-                  isPlaying={isPlaying}
                   resetSignal={resetSignal}
                 />
               </Suspense>

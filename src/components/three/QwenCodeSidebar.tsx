@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Code2, ExternalLink, Lock, X } from 'lucide-react';
+import { Code2, ExternalLink, X } from 'lucide-react';
 import {
   QWEN35_CHAIN_NODES,
   QWEN35_PYTORCH_CODE,
@@ -89,10 +89,6 @@ export function QwenCodeSidebar({
           <Code2 className="w-3.5 h-3.5 text-[#D97757] shrink-0" />
           <span className="font-mono text-[11px] text-[#F4F1EA] truncate">
             modeling_qwen3_5_moe.py
-          </span>
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] font-mono text-[9.5px] text-[#9399A2] shrink-0">
-            <Lock className="w-2.5 h-2.5" />
-            只读
           </span>
         </div>
 
