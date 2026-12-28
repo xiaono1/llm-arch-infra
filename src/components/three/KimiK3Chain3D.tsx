@@ -84,6 +84,31 @@ function createPillSprite(
   return { sprite, tex, mat };
 }
 
+/**
+ * Generates a crisp 64×64 framed-face texture so every instanced expert cube
+ * displays distinct edges on all 6 faces with zero extra draw calls.
+ */
+function createCubeEdgeTexture(
+  fillHex: string,
+  borderHex: string,
+  borderPx = 7
+): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = fillHex;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = borderPx;
+  ctx.strokeRect(borderPx / 2, borderPx / 2, size - borderPx, size - borderPx);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 interface KimiK3Chain3DProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -201,7 +226,7 @@ export default function KimiK3Chain3D({
     controls.mouseButtons = {
       LEFT: THREE.MOUSE.ROTATE,
       MIDDLE: THREE.MOUSE.PAN,
-      RIGHT: null as unknown as THREE.MOUSE,
+      RIGHT: THREE.MOUSE.PAN,
     };
     controls.target.copy(DEFAULT_TARGET);
     controls.minDistance = 8;
@@ -506,9 +531,18 @@ export default function KimiK3Chain3D({
       nodeVisMap.set(n.id, { info: n, fillMat, haloMat, sprite, baseSpriteScale });
     });
 
-    // InstancedMesh for ALL 4 × 896 = 3,584 routed cubes (1 draw call!)
+    // InstancedMesh for ALL 4 × 896 = 3,584 routed cubes with crisp framed edges (1 draw call!)
+    const idleExpertTex = createCubeEdgeTexture('#3A2319', '#A86E4B', 8);
+    const activeExpertTex = createCubeEdgeTexture('#FFBC70', '#FFF7E8', 9);
+    disposableTextures.push(idleExpertTex, activeExpertTex);
+
     const expertCubeGeom = new THREE.BoxGeometry(1, 1, 1);
-    const expertCubeMat = new THREE.MeshBasicMaterial({ color: 0x623b26 });
+    const expertCubeMat = new THREE.MeshLambertMaterial({
+      map: idleExpertTex,
+      color: 0xffffff,
+      emissive: 0x24140e,
+      emissiveIntensity: 0.35,
+    });
     disposableGeoms.push(expertCubeGeom);
     disposableMats.push(expertCubeMat);
 
@@ -529,7 +563,7 @@ export default function KimiK3Chain3D({
     scene.add(routedMesh);
 
     // InstancedMesh for Top-16 glowing orange active cubes per layer (1 draw call!)
-    const activeCubeMat = new THREE.MeshBasicMaterial({ color: 0xffc882 });
+    const activeCubeMat = new THREE.MeshBasicMaterial({ map: activeExpertTex });
     disposableMats.push(activeCubeMat);
     const activeExpertMesh = new THREE.InstancedMesh(
       expertCubeGeom,

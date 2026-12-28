@@ -83,6 +83,31 @@ function createPillSprite(
   return { sprite, tex, mat };
 }
 
+/**
+ * Generates a crisp 64×64 framed-face texture so every instanced expert cube
+ * displays distinct edges on all 6 faces with zero extra draw calls.
+ */
+function createCubeEdgeTexture(
+  fillHex: string,
+  borderHex: string,
+  borderPx = 7
+): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = fillHex;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = borderPx;
+  ctx.strokeRect(borderPx / 2, borderPx / 2, size - borderPx, size - borderPx);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export type KvSimPreset = 'auto' | '4K' | '64K' | '256K' | '1M';
 
 interface QwenChain3DProps {
@@ -193,7 +218,7 @@ export default function QwenChain3D({
     controls.mouseButtons = {
       LEFT: THREE.MOUSE.ROTATE,
       MIDDLE: THREE.MOUSE.PAN,
-      RIGHT: null as unknown as THREE.MOUSE,
+      RIGHT: THREE.MOUSE.PAN,
     };
     controls.target.copy(DEFAULT_TARGET);
     controls.minDistance = 8;
@@ -515,7 +540,12 @@ export default function QwenChain3D({
     const unitBoxGeom = new THREE.BoxGeometry(1, 1, 1);
     disposableGeoms.push(unitBoxGeom);
 
-    const sharedMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+    const sharedEdgeTex = createCubeEdgeTexture('#2BC468', '#BBF7D0', 6);
+    const idleExpertTex = createCubeEdgeTexture('#3A2319', '#A86E4B', 8);
+    const activeExpertTex = createCubeEdgeTexture('#FFAE63', '#FFF6E5', 9);
+    disposableTextures.push(sharedEdgeTex, idleExpertTex, activeExpertTex);
+
+    const sharedMat = new THREE.MeshBasicMaterial({ map: sharedEdgeTex });
     disposableMats.push(sharedMat);
     const sharedExpertMesh = new THREE.InstancedMesh(
       unitBoxGeom,
@@ -533,9 +563,10 @@ export default function QwenChain3D({
     scene.add(sharedExpertMesh);
 
     const idleRoutedMat = new THREE.MeshLambertMaterial({
-      color: 0x332520,
-      emissive: 0x1a110e,
-      emissiveIntensity: 0.4,
+      map: idleExpertTex,
+      color: 0xffffff,
+      emissive: 0x24140e,
+      emissiveIntensity: 0.35,
     });
     disposableMats.push(idleRoutedMat);
     const routedExpertMesh = new THREE.InstancedMesh(
@@ -552,7 +583,7 @@ export default function QwenChain3D({
     scene.add(routedExpertMesh);
 
     // Separate unlit bright luminous mesh for the exact Top-10 active routed cubes per layer (4 × 10 = 40 cubes)
-    const activeRoutedMat = new THREE.MeshBasicMaterial({ color: 0xffa66b });
+    const activeRoutedMat = new THREE.MeshBasicMaterial({ map: activeExpertTex });
     disposableMats.push(activeRoutedMat);
     const activeExpertMesh = new THREE.InstancedMesh(
       unitBoxGeom,

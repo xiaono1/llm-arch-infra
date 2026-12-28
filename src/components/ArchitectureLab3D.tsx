@@ -267,7 +267,7 @@ export function ArchitectureLab3D() {
                 <span className="text-white/20">·</span>
                 <span className="inline-flex items-center gap-1">
                   <kbd className="px-1.5 py-0.5 rounded bg-white/[0.09] border border-white/[0.16] text-[#F4F1EA] text-[9.5px]">
-                    中键按住
+                    中/右键拖动
                   </kbd>
                   <span>平移</span>
                 </span>
