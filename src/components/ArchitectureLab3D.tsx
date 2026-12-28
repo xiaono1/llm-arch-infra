@@ -299,7 +299,7 @@ export function ArchitectureLab3D() {
 
               {/* Compact Bottom-Left KV Simulation Control Pill */}
               {showKvSim && (
-                <div className="absolute bottom-3.5 left-3.5 z-20 rounded-xl bg-[#0A0D13]/92 border border-white/[0.12] px-3 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)] flex flex-wrap items-center gap-2.5 font-mono text-[10.5px]">
+                <div className="absolute bottom-3.5 left-3.5 max-w-[calc(100%-1.75rem)] z-20 rounded-xl bg-[#0A0D13]/92 border border-white/[0.12] px-3 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.7)] flex flex-wrap items-center gap-x-2.5 gap-y-1.5 font-mono text-[10.5px]">
                   <div className="inline-flex items-center rounded-md bg-[#06080B] p-0.5 border border-white/[0.08]">
                     {(['auto', '4K', '64K', '256K', '1M'] as const).map((p) => {
                       const active = kvPreset === p;

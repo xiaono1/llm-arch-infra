@@ -377,8 +377,8 @@ function buildKimiK3Chain(): {
   let prevId = 'embed';
 
   // --- 1. Layer 0: Dense Starter Layer (first_k_dense_replace = 1: KDA + Dense SiTU MLP) ---
-  y -= 1.32;
-  const l0Top = y + 0.52;
+  y -= 1.22;
+  const l0Top = y + 0.48;
 
   const l0Ar1 = 'l0_ar1';
   const l0N1 = 'l0_n1';
@@ -408,7 +408,7 @@ function buildKimiK3Chain(): {
   });
   edges.push({ from: prevId, to: l0Ar1, kind: 'data' });
 
-  y -= 0.84;
+  y -= 0.72;
   nodes.push({
     id: l0N1,
     title: 'KimiRMSNorm (L0 Pre-KDA)',
@@ -428,7 +428,7 @@ function buildKimiK3Chain(): {
   });
   edges.push({ from: l0Ar1, to: l0N1, kind: 'data' });
 
-  y -= 1.02;
+  y -= 0.92;
   nodes.push({
     id: l0Kda,
     title: 'KDA · Kimi Delta Attention (L0)',
@@ -451,7 +451,7 @@ function buildKimiK3Chain(): {
   });
   edges.push({ from: l0N1, to: l0Kda, kind: 'data' });
 
-  y -= 1.02;
+  y -= 0.92;
   nodes.push({
     id: l0Ar2,
     title: 'Block AttnRes (L0 Pre-MLP)',
@@ -473,7 +473,7 @@ function buildKimiK3Chain(): {
   edges.push({ from: l0Kda, to: l0Ar2, kind: 'data' });
   edges.push({ from: l0Ar1, to: l0Ar2, kind: 'prefix', arcOutX: 1.55 });
 
-  y -= 0.84;
+  y -= 0.72;
   nodes.push({
     id: l0N2,
     title: 'KimiRMSNorm (L0 Pre-MLP)',
@@ -493,7 +493,7 @@ function buildKimiK3Chain(): {
   });
   edges.push({ from: l0Ar2, to: l0N2, kind: 'data' });
 
-  y -= 1.12;
+  y -= 1.0;
   nodes.push({
     id: l0Mlp,
     title: 'Dense SiTU MLP (Layer 0)',
@@ -596,8 +596,8 @@ function buildKimiK3Chain(): {
 
   layerConfigs.forEach((cfg) => {
     const p = `l${cfg.idx}`;
-    y -= 1.38;
-    const gTop = y + 0.52;
+    y -= 1.22;
+    const gTop = y + 0.48;
     if (gTop > cycleTopY) cycleTopY = gTop;
 
     const ar1 = `${p}_ar1`;
@@ -629,7 +629,7 @@ function buildKimiK3Chain(): {
     edges.push({ from: prevId, to: ar1, kind: 'data' });
     edges.push({ from: prevPrefixSrc, to: ar1, kind: 'prefix', arcOutX: 1.55 });
 
-    y -= 0.82;
+    y -= 0.72;
     nodes.push({
       id: n1,
       title: `KimiRMSNorm (L${cfg.idx} Pre-${cfg.kind.toUpperCase()})`,
@@ -649,7 +649,7 @@ function buildKimiK3Chain(): {
     });
     edges.push({ from: ar1, to: n1, kind: 'data' });
 
-    y -= 1.02;
+    y -= 0.92;
     nodes.push({
       id: mix,
       title: cfg.title,
@@ -671,7 +671,7 @@ function buildKimiK3Chain(): {
     });
     edges.push({ from: n1, to: mix, kind: 'data' });
 
-    y -= 1.02;
+    y -= 0.92;
     nodes.push({
       id: ar2,
       title: `Block AttnRes (L${cfg.idx} Pre-MoE)`,
@@ -692,7 +692,7 @@ function buildKimiK3Chain(): {
     edges.push({ from: mix, to: ar2, kind: 'data' });
     edges.push({ from: ar1, to: ar2, kind: 'prefix', arcOutX: 1.55 });
 
-    y -= 0.82;
+    y -= 0.72;
     nodes.push({
       id: n2,
       title: `KimiRMSNorm (L${cfg.idx} Pre-MoE)`,
@@ -712,7 +712,7 @@ function buildKimiK3Chain(): {
     });
     edges.push({ from: ar2, to: n2, kind: 'data' });
 
-    y -= 1.18;
+    y -= 1.06;
     nodes.push({
       id: moe,
       title: `Stable LatentMoE (L${cfg.idx} · 16/896 + 2 共享)`,

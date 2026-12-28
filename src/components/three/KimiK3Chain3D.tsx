@@ -193,11 +193,11 @@ export default function KimiK3Chain3D({
       300
     );
     const halfFovRad = THREE.MathUtils.degToRad(34 / 2);
-    const fitDist = (span.y * (showKvSim ? 1.14 : 1.08)) / (2 * Math.tan(halfFovRad));
-    const DEFAULT_TARGET = new THREE.Vector3(showKvSim ? 0.55 : -0.75, center.y, 0);
+    const fitDist = (span.y * (showKvSim ? 1.26 : 1.16)) / (2 * Math.tan(halfFovRad));
+    const DEFAULT_TARGET = new THREE.Vector3(showKvSim ? 0.35 : -0.85, center.y - 1.15, 0);
     const DEFAULT_CAM = new THREE.Vector3(
-      DEFAULT_TARGET.x + fitDist * 0.16,
-      center.y + fitDist * 0.025,
+      DEFAULT_TARGET.x + fitDist * 0.14,
+      DEFAULT_TARGET.y + fitDist * 0.02,
       fitDist * 1.0
     );
     camera.position.copy(DEFAULT_CAM);
@@ -232,10 +232,10 @@ export default function KimiK3Chain3D({
     const frameMinX = scaleByParams ? -2.45 : -1.7;
     const frameMaxX = scaleByParams ? 3.2 : 2.45;
 
-    // Outer 3:1 repeat bracket cleanly on the LEFT (-X), outside left node pills
+    // Outer 3:1 repeat bracket cleanly on the LEFT (-X), outside wide LatentMoE node pills
     {
-      const bx = scaleByParams ? -6.2 : -5.1;
-      const hook = 0.4;
+      const bx = scaleByParams ? -6.9 : -5.85;
+      const hook = 0.42;
       const bracketGeom = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(bx + hook, KIMI_K3_OUTER_BRACKET.maxY, 0),
         new THREE.Vector3(bx, KIMI_K3_OUTER_BRACKET.maxY, 0),
