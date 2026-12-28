@@ -1075,6 +1075,8 @@ export default function QwenChain3D({
     const kvPosVec = new THREE.Vector3();
     const kvScaleVec = new THREE.Vector3();
     const kvZeroScale = new THREE.Vector3(0, 0, 0);
+    const gdnBaseColor = new THREE.Color(0x1d684f);
+    const gdnFlashColor = new THREE.Color(0x86efac);
 
     const pPos = new THREE.Vector3();
     const pScaleVec = new THREE.Vector3();
@@ -1226,11 +1228,13 @@ export default function QwenChain3D({
           kvScanBall.position.set(kvScanX, gqaY, 0);
         }
 
-        // Synchronize all 3 GDN State scan balls & cube pulses in EXACT lockstep with GQA's decode step rhythm!
-        // While GQA's scan ball grows bigger and travels further, GDN's balls stay compact O(1) on the same cadence.
-        const gdnPulse = 0.18 + syncU * 0.48;
-        const gdnCubeScale = 1 + syncU * 0.04;
+        // Synchronize all 3 GDN State scan balls & crisp in-place update flashes with GQA's decode cadence!
+        // Sharp peaked flash right when syncU -> 1 (as the scan ball writes updated State S_t in-place)
+        const hitFlash = Math.pow(syncU, 3);
+        const gdnPulse = 0.12 + hitFlash * 1.15;
+        const gdnCubeScale = 1 + hitFlash * 0.14;
         for (let i = 0; i < gdnStateMats.length; i++) {
+          gdnStateMats[i].color.copy(gdnBaseColor).lerp(gdnFlashColor, hitFlash * 0.85);
           gdnStateMats[i].emissiveIntensity = gdnPulse;
           gdnStateMeshes[i].scale.set(gdnCubeScale, gdnCubeScale, gdnCubeScale);
         }
