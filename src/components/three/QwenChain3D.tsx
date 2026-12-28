@@ -263,12 +263,13 @@ export default function QwenChain3D({
         g.title,
         scaleByParams ? g.paramBadge : undefined,
         g.color,
-        0.62,
+        0.52,
         false
       );
       disposableTextures.push(tex);
       disposableMats.push(mat);
-      sprite.position.set(frameMaxX - sprite.scale.x / 2 - 0.14, g.maxY - 0.34, -0.6);
+      // Pin cleanly onto the top-right frame border so DecoderLayer frame title is clearly distinct from inner GDN/GQA blocks
+      sprite.position.set(frameMaxX - sprite.scale.x / 2 - 0.1, g.maxY + 0.02, -0.6);
       scene.add(sprite);
     });
 

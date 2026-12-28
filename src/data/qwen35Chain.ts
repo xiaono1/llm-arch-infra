@@ -365,10 +365,10 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
   // 2. REPEATING 3:1 UNIT (×15 = 60 Layers): L1 GDN -> L2 GDN -> L3 GDN -> L4 GQA
   const outerTopY = cursorY - 0.36;
   const blockDefs = [
-    { prefix: 'b0', layer: 'L1', isGqa: false, title: 'L1 · GDN', paramBadge: '6.52B' },
-    { prefix: 'b1', layer: 'L2', isGqa: false, title: 'L2 · GDN', paramBadge: '6.52B' },
-    { prefix: 'b2', layer: 'L3', isGqa: false, title: 'L3 · GDN', paramBadge: '6.52B' },
-    { prefix: 'b3', layer: 'L4', isGqa: true, title: 'L4 · GQA', paramBadge: '6.56B' },
+    { prefix: 'b0', layer: 'Layer 1', isGqa: false, title: 'Layer 1 (GDN+MoE)', paramBadge: '6.52B' },
+    { prefix: 'b1', layer: 'Layer 2', isGqa: false, title: 'Layer 2 (GDN+MoE)', paramBadge: '6.52B' },
+    { prefix: 'b2', layer: 'Layer 3', isGqa: false, title: 'Layer 3 (GDN+MoE)', paramBadge: '6.52B' },
+    { prefix: 'b3', layer: 'Layer 4', isGqa: true, title: 'Layer 4 (GQA+MoE)', paramBadge: '6.56B' },
   ];
 
   blockDefs.forEach((b) => {
@@ -474,7 +474,7 @@ export function buildQwen35VerticalChain(scaleByParams: boolean): {
       inShape: '[B, S, 4096]',
       outShape: '[B, S, 4096] (Top-10+1)',
       summary:
-        '每层包含 512 个细粒度路由专家（每 Token 激活 Top-10）与 1 个门控共享专家，单层总参 6.45B、激活仅 0.14B，在集群推理中依赖专家并行（EP）与 All-to-All 通信重叠。',
+        '每层包含 512 个细粒度路由专家（3D 阵列中每步亮橙激活 Top-10）与 1 个门控共享专家（前左侧亮绿方块），单层总参 6.45B、激活仅 0.14B，在集群推理中依赖专家并行（EP）与 All-to-All 通信重叠。',
       codeRange: RANGES.moe,
       upstreamLine: 988,
     }, 0.44);
