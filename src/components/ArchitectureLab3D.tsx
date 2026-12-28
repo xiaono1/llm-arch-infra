@@ -11,7 +11,6 @@ import {
 import {
   QWEN35_CHAIN_NODES,
   QWEN35_PYTORCH_CODE,
-  TENSOR_JOURNEY as QWEN_TENSOR_JOURNEY,
   TRANSFORMERS_SOURCE_URL,
 } from '../data/qwen35Chain';
 import {
@@ -19,7 +18,6 @@ import {
   KIMI_K3_LINEAR_SOURCE_URL,
   KIMI_K3_PYTORCH_CODE,
   KIMI_K3_VL_SOURCE_URL,
-  KIMI_TENSOR_JOURNEY,
 } from '../data/kimiK3Chain';
 import { ModelCodeSidebar } from './three/ModelCodeSidebar';
 import type { KvSimPreset } from './three/QwenChain3D';
@@ -413,67 +411,86 @@ export function ArchitectureLab3D() {
             </div>
           </div>
 
-          {/* Slim Bottom Tensor Journey Bar */}
+          {/* Slim Bottom Tensor Journey Bar (Exact Grouped Repeat Structure) */}
           <div className="px-4 sm:px-5 py-2.5 border-t border-white/[0.06] bg-[#090B0F] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
               <span className="text-[#5E6570] mr-1">张量旅程</span>
-              {isKimi
-                ? KIMI_TENSOR_JOURNEY.map((stop) => {
-                    const active = selectedId === stop.id;
-                    return (
-                      <div key={stop.id} className="flex items-center gap-1">
-                        {stop.join === 'arrow' && (
-                          <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
-                        )}
-                        {stop.join === 'plus' && (
-                          <span className="text-[11px] font-semibold text-[#64748B] px-0.5">
-                            +
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(active ? null : stop.id)}
-                          className={`px-2 py-0.5 rounded border transition-all cursor-pointer ${
-                            active
-                              ? 'bg-white/[0.12] border-white/30 text-[#F4F1EA]'
-                              : 'bg-white/[0.025] border-white/[0.07] text-[#9399A2] hover:text-[#F4F1EA]'
-                          }`}
-                        >
-                          <span style={{ color: active ? '#F4F1EA' : stop.color }}>
-                            {stop.label}
-                          </span>
-                        </button>
+              {(() => {
+                const chip = (id: string, label: string, color: string) => {
+                  const active = selectedId === id;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(active ? null : id)}
+                      className={`px-1.5 py-0.5 rounded border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-white/[0.14] border-white/35 text-[#F4F1EA]'
+                          : 'bg-white/[0.03] border-white/[0.08] text-[#9399A2] hover:text-[#F4F1EA]'
+                      }`}
+                    >
+                      <span style={{ color: active ? '#F4F1EA' : color }}>{label}</span>
+                    </button>
+                  );
+                };
+
+                if (isKimi) {
+                  return (
+                    <>
+                      {chip('moonvit', 'MoonViT-V2', '#60A5FA')}
+                      <span className="text-[#64748B]">+</span>
+                      {chip('embed', 'Embed · 7168', '#E07A9F')}
+                      <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                      {chip('l0_mlp', 'L0 (KDA+Dense)', '#E5957A')}
+                      <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                      <div className="inline-flex flex-wrap items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.02] border border-[#38B28E]/30">
+                        {chip('l1_ar1', 'AttnRes', '#C084FC')}
+                        <span className="text-[#5E6570]">·</span>
+                        <span className="text-[#9399A2]">3×(</span>
+                        {chip('l1_mix', 'KDA', '#38B28E')}
+                        <span className="text-[#5E6570]">+</span>
+                        {chip('l1_moe', 'LatentMoE', '#E38C5C')}
+                        <span className="text-[#9399A2]">)</span>
+                        <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                        <span className="text-[#9399A2]">1×(</span>
+                        {chip('l4_mix', 'MLA', '#5B93E6')}
+                        <span className="text-[#5E6570]">+</span>
+                        {chip('l4_moe', 'LatentMoE', '#E38C5C')}
+                        <span className="text-[#9399A2]">)</span>
+                        <span className="text-[#38B28E] font-semibold ml-0.5">×23</span>
                       </div>
-                    );
-                  })
-                : QWEN_TENSOR_JOURNEY.map((stop) => {
-                    const active = selectedId === stop.nodeId;
-                    return (
-                      <div key={stop.nodeId} className="flex items-center gap-1">
-                        {stop.join === 'arrow' && (
-                          <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
-                        )}
-                        {stop.join === 'plus' && (
-                          <span className="text-[11px] font-semibold text-[#D97757]/80 px-0.5">
-                            +
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(active ? null : stop.nodeId)}
-                          className={`px-2 py-0.5 rounded border transition-all cursor-pointer ${
-                            active
-                              ? 'bg-white/[0.12] border-white/30 text-[#F4F1EA]'
-                              : 'bg-white/[0.025] border-white/[0.07] text-[#9399A2] hover:text-[#F4F1EA]'
-                          }`}
-                        >
-                          <span style={{ color: active ? '#F4F1EA' : stop.color }}>
-                            {stop.label}
-                          </span>
-                        </button>
-                      </div>
-                    );
-                  })}
+                      <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                      {chip('lm_head', 'LM Head · 163K', '#E8B866')}
+                    </>
+                  );
+                }
+
+                return (
+                  <>
+                    {chip('input', 'Input [B,S]', '#7DD3FC')}
+                    <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                    {chip('embed', 'Embed · 4096', '#E879A9')}
+                    <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                    <div className="inline-flex flex-wrap items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/[0.02] border border-[#52C79A]/30">
+                      <span className="text-[#9399A2]">3×(</span>
+                      {chip('b0-mix', 'GDN', '#52C79A')}
+                      <span className="text-[#5E6570]">+</span>
+                      {chip('b0-moe', 'MoE', '#E38C5C')}
+                      <span className="text-[#9399A2]">)</span>
+                      <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                      <span className="text-[#9399A2]">1×(</span>
+                      {chip('b3-mix', 'GQA', '#7EA8E8')}
+                      <span className="text-[#5E6570]">+</span>
+                      {chip('b3-moe', 'MoE', '#E38C5C')}
+                      <span className="text-[#9399A2]">)</span>
+                      <span className="text-[#52C79A] font-semibold ml-0.5">×15</span>
+                    </div>
+                    <ArrowRight className="w-2.5 h-2.5 text-[#5E6570]" />
+                    {chip('lm-head', 'LM Head · 248K', '#E8B866')}
+                    <span className="text-[#D97757]/80 font-semibold">+</span>
+                    {chip('mtp', 'MTP (可选)', '#D97757')}
+                  </>
+                );
+              })()}
             </div>
 
             <div className="hidden xl:flex items-center gap-3 font-mono text-[10px] text-[#5E6570]">
