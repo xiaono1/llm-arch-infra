@@ -295,6 +295,17 @@ export default function QwenChain3D({
     });
     disposableMats.push(invisibleHitMat);
 
+    // Instanced Multi-Expert MoE tracking (all 4 layers batched into just 2 InstancedMesh draw calls!)
+    interface ExpertInstanceSpec {
+      layerIdx: number;
+      cellIdx: number;
+      pos: THREE.Vector3;
+      scale: THREE.Vector3;
+    }
+    const routedExpertInstances: ExpertInstanceSpec[] = [];
+    const sharedExpertInstances: { pos: THREE.Vector3; scale: THREE.Vector3 }[] = [];
+    let moeLayerCounter = 0;
+
     nodes.forEach((info) => {
       const grp = new THREE.Group();
       grp.position.set(...info.pos);
@@ -326,6 +337,50 @@ export default function QwenChain3D({
 
       if (info.kind === 'add') {
         grp.add(new THREE.Mesh(addSphereGeom, fillMat));
+      } else if (info.kind === 'moe') {
+        // Multi-Expert MoE carrier frame + 1 Shared Expert (gold) + 6×3 Routed Experts (sparse active terracotta!)
+        const frameGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d));
+        const frameMat = new THREE.LineBasicMaterial({ color: 0x8f563d });
+        disposableGeoms.push(frameGeom);
+        disposableMats.push(frameMat);
+        grp.add(new THREE.LineSegments(frameGeom, frameMat));
+
+        const layerIdx = moeLayerCounter++;
+        const cols = 6;
+        const rows = 3;
+        const padX = w * 0.06;
+        const padZ = d * 0.08;
+        const sharedW = w * 0.14;
+        const gapAfterShared = w * 0.04;
+
+        // 1× Always-Active Shared Expert bar on the left side (warm gold)
+        const sharedCenterX = -w / 2 + padX + sharedW / 2;
+        sharedExpertInstances.push({
+          pos: new THREE.Vector3(info.pos[0] + sharedCenterX, info.pos[1], info.pos[2]),
+          scale: new THREE.Vector3(sharedW, h * 0.84, d * 0.82),
+        });
+
+        // 6×3 = 18 miniature fine-grained Routed Experts occupying the rest of the MoE block
+        const gridStartX = sharedCenterX + sharedW / 2 + gapAfterShared;
+        const gridW = w / 2 - padX - gridStartX;
+        const gridD = d - padZ * 2;
+        const cellW = (gridW / cols) * 0.78;
+        const cellD = (gridD / rows) * 0.74;
+        const cellH = h * 0.78;
+
+        let cellIdx = 0;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cx = gridStartX + ((c + 0.5) / cols) * gridW;
+            const cz = -gridD / 2 + ((r + 0.5) / rows) * gridD;
+            routedExpertInstances.push({
+              layerIdx,
+              cellIdx: cellIdx++,
+              pos: new THREE.Vector3(info.pos[0] + cx, info.pos[1], info.pos[2] + cz),
+              scale: new THREE.Vector3(cellW, cellH, cellD),
+            });
+          }
+        }
       } else if (info.kind === 'mtp') {
         // Optional single MTP module: semi-translucent body + dashed wireframe outline
         // clearly communicates "optional inference branch" (not mandatory!)
@@ -419,6 +474,72 @@ export default function QwenChain3D({
         baseSpriteScale,
       });
     });
+
+    // Build the 2 lightweight InstancedMeshes for ALL MoE layers' experts (zero perf overhead!)
+    const unitBoxGeom = new THREE.BoxGeometry(1, 1, 1);
+    disposableGeoms.push(unitBoxGeom);
+
+    const sharedMat = new THREE.MeshLambertMaterial({
+      color: 0xe8b866,
+      emissive: 0xe8b866,
+      emissiveIntensity: 0.28,
+    });
+    disposableMats.push(sharedMat);
+    const sharedExpertMesh = new THREE.InstancedMesh(
+      unitBoxGeom,
+      sharedMat,
+      Math.max(1, sharedExpertInstances.length)
+    );
+    const instMat4 = new THREE.Matrix4();
+    const instQuat = new THREE.Quaternion();
+    sharedExpertInstances.forEach((s, i) => {
+      instMat4.compose(s.pos, instQuat, s.scale);
+      sharedExpertMesh.setMatrixAt(i, instMat4);
+    });
+    sharedExpertMesh.instanceMatrix.needsUpdate = true;
+    scene.add(sharedExpertMesh);
+
+    const routedMat = new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      emissive: 0x3a1c12,
+      emissiveIntensity: 0.35,
+    });
+    disposableMats.push(routedMat);
+    const routedExpertMesh = new THREE.InstancedMesh(
+      unitBoxGeom,
+      routedMat,
+      Math.max(1, routedExpertInstances.length)
+    );
+    const colIdleExpert = new THREE.Color(0x3a2b27);
+    const colActiveExpert = new THREE.Color(0xee8a5c);
+
+    // Deterministic sparse activation subsets per tick (3 active out of 18 per layer ≈ high sparsity!)
+    const sparsePatterns = [
+      [1, 7, 14],
+      [4, 10, 16],
+      [2, 8, 12],
+      [0, 11, 15],
+      [3, 9, 17],
+    ];
+    const applySparseExpertColors = (tick: number) => {
+      for (let i = 0; i < routedExpertInstances.length; i++) {
+        const inst = routedExpertInstances[i];
+        const pat = sparsePatterns[(tick + inst.layerIdx) % sparsePatterns.length];
+        const isActive = pat.includes(inst.cellIdx);
+        routedExpertMesh.setColorAt(i, isActive ? colActiveExpert : colIdleExpert);
+      }
+      if (routedExpertMesh.instanceColor) {
+        routedExpertMesh.instanceColor.needsUpdate = true;
+      }
+    };
+
+    routedExpertInstances.forEach((r, i) => {
+      instMat4.compose(r.pos, instQuat, r.scale);
+      routedExpertMesh.setMatrixAt(i, instMat4);
+    });
+    routedExpertMesh.instanceMatrix.needsUpdate = true;
+    applySparseExpertColors(0);
+    scene.add(routedExpertMesh);
 
     // =========================================================================
     // 3. BATCHED LINES + PRE-BAKED O(1) PARTICLE LUT + TRUE PRE-NORM RESIDUALS
@@ -713,6 +834,7 @@ export default function QwenChain3D({
     let lastFrameTime = performance.now();
     let lastReset = resetRef.current;
     let resetting = false;
+    let lastExpertTick = 0;
 
     const pPos = new THREE.Vector3();
     const pScaleVec = new THREE.Vector3();
@@ -735,6 +857,13 @@ export default function QwenChain3D({
       const dt = Math.min(elapsedMs / 1000, 0.06);
       lastFrameTime = now;
       playT += dt;
+
+      // Hop sparse active MoE experts every 1.5s (1 lightweight instanceColor buffer upload, 0 geometry cost)
+      const expertTick = Math.floor(playT / 1.5);
+      if (expertTick !== lastExpertTick) {
+        lastExpertTick = expertTick;
+        applySparseExpertColors(expertTick);
+      }
 
       const { selectedId: sel, hoveredId: hov } = stateRef.current;
 
